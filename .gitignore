@@ -1,0 +1,8 @@
+build/
+.vscode/
+.idea/
+.DS_Store
+*.out
+*.nsys-rep
+*.ncu-rep
+data/

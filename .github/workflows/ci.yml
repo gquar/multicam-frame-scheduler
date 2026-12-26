@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # GitHub's standard machines have no NVIDIA GPU, so this covers the CPU code only.
+  cpu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check formatting
+        run: |
+          pipx install clang-format==23.1.8
+          git ls-files '*.hpp' '*.cpp' '*.cu' | xargs clang-format --dry-run --Werror
+      - name: Configure
+        run: cmake --preset cpu
+      - name: Build
+        run: cmake --build --preset cpu --parallel
+      - name: Test
+        run: ctest --preset cpu

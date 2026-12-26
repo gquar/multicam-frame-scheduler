@@ -1,0 +1,198 @@
+#include "mfs/block_matching.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cstddef>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+#include "mfs/sad.hpp"
+#include "synthetic_frames.hpp"
+
+// Tests named DISABLED_ wait for code that is not written yet. Remove the prefix
+// to turn one on.
+
+namespace mfs {
+namespace {
+
+using testing::make_noise;
+using testing::make_stripes;
+using testing::shift;
+
+constexpr int kWidth = 96;
+constexpr int kHeight = 80;
+
+// True if a block at (x, y) that moved by (dx, dy) came from inside the frame.
+bool source_is_inside(int x, int y, int dx, int dy) {
+    const int from_x = x - dx;
+    const int from_y = y - dy;
+    return from_x >= 0 && from_y >= 0 && from_x + kBlockSize <= kWidth &&
+           from_y + kBlockSize <= kHeight;
+}
+
+void expect_valid_shape(const MotionField& field) {
+    ASSERT_EQ(field.blocks_x, kWidth / kBlockSize);
+    ASSERT_EQ(field.blocks_y, kHeight / kBlockSize);
+    ASSERT_EQ(field.vectors.size(), static_cast<std::size_t>(field.blocks_x) * field.blocks_y);
+}
+
+// Calls check(x, y, vector) for each block, where (x, y) is its top-left pixel.
+template <typename Check>
+void for_each_block(const MotionField& field, Check check) {
+    for (int row = 0; row < field.blocks_y; ++row) {
+        for (int column = 0; column < field.blocks_x; ++column) {
+            const auto index = static_cast<std::size_t>(row) * field.blocks_x + column;
+            check(column * kBlockSize, row * kBlockSize, field.vectors[index]);
+        }
+    }
+}
+
+void expect_no_motion(const MotionField& field) {
+    ASSERT_NO_FATAL_FAILURE(expect_valid_shape(field));
+    for_each_block(field, [](int x, int y, const MotionVector& motion) {
+        SCOPED_TRACE(::testing::Message() << "block at (" << x << ", " << y << ")");
+        EXPECT_EQ(motion.dx, 0);
+        EXPECT_EQ(motion.dy, 0);
+        EXPECT_EQ(motion.score, 0U);
+    });
+}
+
+TEST(SyntheticFrames, ShiftMovesContentRightAndDown) {
+    const Frame before = make_noise(kWidth, kHeight, 1);
+    const Frame after = shift(before, 5, 3, 2);
+    EXPECT_EQ(after.at(25, 33), before.at(20, 30));
+}
+
+TEST(BlockMatchingCpu, RejectsBadFrames) {
+    const Frame good(32, 32);
+    EXPECT_THROW(match_blocks_cpu(good, Frame(48, 32)), std::invalid_argument);
+    EXPECT_THROW(match_blocks_cpu(Frame(), Frame()), std::invalid_argument);
+    EXPECT_THROW(match_blocks_cpu(Frame(40, 32), Frame(40, 32)), std::invalid_argument);
+}
+
+TEST(Sad, DISABLED_AbsoluteDifference) {
+    EXPECT_EQ(absolute_difference(40, 5), 35U);
+    EXPECT_EQ(absolute_difference(5, 40), 35U);
+    EXPECT_EQ(absolute_difference(7, 7), 0U);
+    EXPECT_EQ(absolute_difference(0, 255), 255U);
+}
+
+TEST(BlockMatchingCpu, DISABLED_IdenticalFramesHaveNoMotion) {
+    const Frame frame = make_noise(kWidth, kHeight, 1);
+    expect_no_motion(match_blocks_cpu(frame, frame));
+}
+
+TEST(BlockMatchingCpu, DISABLED_FlatFramesHaveNoMotion) {
+    const Frame frame(kWidth, kHeight, 128);
+    expect_no_motion(match_blocks_cpu(frame, frame));
+}
+
+TEST(BlockMatchingCpu, DISABLED_FindsKnownShifts) {
+    const std::vector<std::pair<int, int>> shifts = {
+        {5, 3},
+        {-5, -3},
+        {kMotionMin, kMotionMin},
+        {kMotionMax, kMotionMax},
+        {kMotionMin, kMotionMax},
+    };
+    for (const auto& [dx, dy] : shifts) {
+        SCOPED_TRACE(::testing::Message() << "shift (" << dx << ", " << dy << ")");
+        const Frame previous = make_noise(kWidth, kHeight, 1);
+        const Frame current = shift(previous, dx, dy, 2);
+        const MotionField field = match_blocks_cpu(previous, current);
+        ASSERT_NO_FATAL_FAILURE(expect_valid_shape(field));
+
+        int checked = 0;
+        for_each_block(field, [&, dx = dx, dy = dy](int x, int y, const MotionVector& motion) {
+            if (!source_is_inside(x, y, dx, dy)) {
+                return;
+            }
+            SCOPED_TRACE(::testing::Message() << "block at (" << x << ", " << y << ")");
+            EXPECT_EQ(motion.dx, dx);
+            EXPECT_EQ(motion.dy, dy);
+            EXPECT_EQ(motion.score, 0U);
+            ++checked;
+        });
+        EXPECT_GT(checked, 0);
+    }
+}
+
+// Stripes that repeat every 8 pixels and move by 4 match equally well at -4 and
+// +4. The tie goes to -4, except at the right edge, where -4 is out of bounds.
+TEST(BlockMatchingCpu, DISABLED_BreaksTiesByTheDocumentedRule) {
+    const Frame previous = make_stripes(kWidth, kHeight, 8, 0);
+    const Frame current = make_stripes(kWidth, kHeight, 8, 4);
+    const MotionField field = match_blocks_cpu(previous, current);
+    ASSERT_NO_FATAL_FAILURE(expect_valid_shape(field));
+    for_each_block(field, [](int x, int y, const MotionVector& motion) {
+        SCOPED_TRACE(::testing::Message() << "block at (" << x << ", " << y << ")");
+        EXPECT_EQ(motion.dx, source_is_inside(x, y, -4, 0) ? -4 : 4);
+        EXPECT_EQ(motion.dy, 0);
+        EXPECT_EQ(motion.score, 0U);
+    });
+}
+
+// Motion larger than the search range cannot be found, but the answer must still
+// be a legal one.
+TEST(BlockMatchingCpu, DISABLED_MotionBeyondTheRangeStaysLegal) {
+    const Frame previous = make_noise(kWidth, kHeight, 1);
+    const Frame current = shift(previous, kMotionMax + 5, 0, 2);
+    const MotionField field = match_blocks_cpu(previous, current);
+    ASSERT_NO_FATAL_FAILURE(expect_valid_shape(field));
+    for_each_block(field, [](int x, int y, const MotionVector& motion) {
+        SCOPED_TRACE(::testing::Message() << "block at (" << x << ", " << y << ")");
+        EXPECT_GE(motion.dx, kMotionMin);
+        EXPECT_LE(motion.dx, kMotionMax);
+        EXPECT_GE(motion.dy, kMotionMin);
+        EXPECT_LE(motion.dy, kMotionMax);
+        EXPECT_TRUE(source_is_inside(x, y, motion.dx, motion.dy));
+    });
+}
+
+#if defined(MFS_ENABLE_CUDA)
+
+void expect_same(const MotionField& expected, const MotionField& actual) {
+    ASSERT_EQ(actual.blocks_x, expected.blocks_x);
+    ASSERT_EQ(actual.blocks_y, expected.blocks_y);
+    ASSERT_EQ(actual.vectors.size(), expected.vectors.size());
+    for (std::size_t i = 0; i < expected.vectors.size(); ++i) {
+        SCOPED_TRACE(::testing::Message() << "block " << i);
+        EXPECT_EQ(actual.vectors[i].dx, expected.vectors[i].dx);
+        EXPECT_EQ(actual.vectors[i].dy, expected.vectors[i].dy);
+        EXPECT_EQ(actual.vectors[i].score, expected.vectors[i].score);
+    }
+}
+
+TEST(BlockMatchingCuda, DISABLED_MatchesTheCpuVersion) {
+    const Frame noise = make_noise(kWidth, kHeight, 1);
+    const Frame flat(kWidth, kHeight, 128);
+    const std::vector<std::pair<Frame, Frame>> cases = {
+        {noise, noise},
+        {flat, flat},
+        {noise, shift(noise, 5, 3, 2)},
+        {noise, shift(noise, kMotionMin, kMotionMax, 2)},
+        {noise, make_noise(kWidth, kHeight, 3)},
+        {make_stripes(kWidth, kHeight, 8, 0), make_stripes(kWidth, kHeight, 8, 4)},
+    };
+    for (std::size_t i = 0; i < cases.size(); ++i) {
+        SCOPED_TRACE(::testing::Message() << "case " << i);
+        const auto& [previous, current] = cases[i];
+        expect_same(match_blocks_cpu(previous, current), match_blocks_cuda(previous, current));
+    }
+}
+
+TEST(BlockMatchingCuda, DISABLED_RepeatedRunsAreIdentical) {
+    const Frame previous = make_noise(kWidth, kHeight, 1);
+    const Frame current = make_noise(kWidth, kHeight, 3);
+    const MotionField first = match_blocks_cuda(previous, current);
+    for (int run = 0; run < 100; ++run) {
+        SCOPED_TRACE(::testing::Message() << "run " << run);
+        ASSERT_NO_FATAL_FAILURE(expect_same(first, match_blocks_cuda(previous, current)));
+    }
+}
+
+#endif  // MFS_ENABLE_CUDA
+
+}  // namespace
+}  // namespace mfs

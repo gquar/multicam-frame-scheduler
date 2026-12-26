@@ -1,0 +1,37 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "cpu",
+      "displayName": "CPU only, with memory checks (for development)",
+      "binaryDir": "${sourceDir}/build/cpu",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "MFS_SANITIZE": "ON" }
+    },
+    {
+      "name": "cpu-release",
+      "displayName": "CPU only, optimized (for benchmarks)",
+      "binaryDir": "${sourceDir}/build/cpu-release",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "cuda",
+      "displayName": "CPU and CUDA, optimized (NVIDIA A100)",
+      "binaryDir": "${sourceDir}/build/cuda",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "MFS_ENABLE_CUDA": "ON",
+        "CMAKE_CUDA_ARCHITECTURES": "80"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "cpu", "configurePreset": "cpu" },
+    { "name": "cpu-release", "configurePreset": "cpu-release" },
+    { "name": "cuda", "configurePreset": "cuda" }
+  ],
+  "testPresets": [
+    { "name": "cpu", "configurePreset": "cpu", "output": { "outputOnFailure": true } },
+    { "name": "cpu-release", "configurePreset": "cpu-release", "output": { "outputOnFailure": true } },
+    { "name": "cuda", "configurePreset": "cuda", "output": { "outputOnFailure": true } }
+  ]
+}
