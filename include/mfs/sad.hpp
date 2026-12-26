@@ -12,11 +12,8 @@
 namespace mfs {
 
 // Distance between two brightness values: |a - b|.
-//
-// STUB: not implemented. Always returns 0 for now.
-MFS_HOST_DEVICE inline std::uint32_t absolute_difference([[maybe_unused]] std::uint8_t a,
-                                                         [[maybe_unused]] std::uint8_t b) {
-    return 0;
+MFS_HOST_DEVICE inline std::uint32_t absolute_difference(std::uint8_t a, std::uint8_t b) {
+    return (a > b) ? a - b : b - a;
 }
 
 }  // namespace mfs

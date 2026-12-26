@@ -71,24 +71,24 @@ TEST(BlockMatchingCpu, RejectsBadFrames) {
     EXPECT_THROW(match_blocks_cpu(Frame(40, 32), Frame(40, 32)), std::invalid_argument);
 }
 
-TEST(Sad, DISABLED_AbsoluteDifference) {
+TEST(Sad, AbsoluteDifference) {
     EXPECT_EQ(absolute_difference(40, 5), 35U);
     EXPECT_EQ(absolute_difference(5, 40), 35U);
     EXPECT_EQ(absolute_difference(7, 7), 0U);
     EXPECT_EQ(absolute_difference(0, 255), 255U);
 }
 
-TEST(BlockMatchingCpu, DISABLED_IdenticalFramesHaveNoMotion) {
+TEST(BlockMatchingCpu, IdenticalFramesHaveNoMotion) {
     const Frame frame = make_noise(kWidth, kHeight, 1);
     expect_no_motion(match_blocks_cpu(frame, frame));
 }
 
-TEST(BlockMatchingCpu, DISABLED_FlatFramesHaveNoMotion) {
+TEST(BlockMatchingCpu, FlatFramesHaveNoMotion) {
     const Frame frame(kWidth, kHeight, 128);
     expect_no_motion(match_blocks_cpu(frame, frame));
 }
 
-TEST(BlockMatchingCpu, DISABLED_FindsKnownShifts) {
+TEST(BlockMatchingCpu, FindsKnownShifts) {
     const std::vector<std::pair<int, int>> shifts = {
         {5, 3},
         {-5, -3},
@@ -120,7 +120,7 @@ TEST(BlockMatchingCpu, DISABLED_FindsKnownShifts) {
 
 // Stripes that repeat every 8 pixels and move by 4 match equally well at -4 and
 // +4. The tie goes to -4, except at the right edge, where -4 is out of bounds.
-TEST(BlockMatchingCpu, DISABLED_BreaksTiesByTheDocumentedRule) {
+TEST(BlockMatchingCpu, BreaksTiesByTheDocumentedRule) {
     const Frame previous = make_stripes(kWidth, kHeight, 8, 0);
     const Frame current = make_stripes(kWidth, kHeight, 8, 4);
     const MotionField field = match_blocks_cpu(previous, current);
@@ -135,7 +135,7 @@ TEST(BlockMatchingCpu, DISABLED_BreaksTiesByTheDocumentedRule) {
 
 // Motion larger than the search range cannot be found, but the answer must still
 // be a legal one.
-TEST(BlockMatchingCpu, DISABLED_MotionBeyondTheRangeStaysLegal) {
+TEST(BlockMatchingCpu, MotionBeyondTheRangeStaysLegal) {
     const Frame previous = make_noise(kWidth, kHeight, 1);
     const Frame current = shift(previous, kMotionMax + 5, 0, 2);
     const MotionField field = match_blocks_cpu(previous, current);
