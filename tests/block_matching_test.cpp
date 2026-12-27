@@ -10,9 +10,6 @@
 #include "mfs/sad.hpp"
 #include "synthetic_frames.hpp"
 
-// Tests named DISABLED_ wait for code that is not written yet. Remove the prefix
-// to turn one on.
-
 namespace mfs {
 namespace {
 
@@ -164,7 +161,7 @@ void expect_same(const MotionField& expected, const MotionField& actual) {
     }
 }
 
-TEST(BlockMatchingCuda, DISABLED_MatchesTheCpuVersion) {
+TEST(BlockMatchingCuda, MatchesTheCpuVersion) {
     const Frame noise = make_noise(kWidth, kHeight, 1);
     const Frame flat(kWidth, kHeight, 128);
     const std::vector<std::pair<Frame, Frame>> cases = {
@@ -182,7 +179,7 @@ TEST(BlockMatchingCuda, DISABLED_MatchesTheCpuVersion) {
     }
 }
 
-TEST(BlockMatchingCuda, DISABLED_RepeatedRunsAreIdentical) {
+TEST(BlockMatchingCuda, RepeatedRunsAreIdentical) {
     const Frame previous = make_noise(kWidth, kHeight, 1);
     const Frame current = make_noise(kWidth, kHeight, 3);
     const MotionField first = match_blocks_cuda(previous, current);

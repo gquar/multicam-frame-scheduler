@@ -45,8 +45,8 @@ MotionVector find_best_motion(const Frame& previous, const Frame& current, int b
             int previous_y = block_y - dy;
 
             // skip positions outside the previous frame
-            if (previous_x + kBlockSize - 1 >= previous.width || previous_x < 0 ||
-                previous_y + kBlockSize - 1 >= previous.height || previous_y < 0) {
+            if (previous_x + kBlockSize > previous.width || previous_x < 0 ||
+                previous_y + kBlockSize > previous.height || previous_y < 0) {
                 continue;
             }
 

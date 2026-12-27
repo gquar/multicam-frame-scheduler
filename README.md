@@ -2,7 +2,7 @@
 
 A motion-aware CUDA scheduler for running real-time vision on many cameras with one GPU.
 
-**Status: early development.** The CPU reference version of motion estimation works and is tested. The CUDA version is not written yet, and there are no performance results.
+**Status: early development.** The CPU reference version of motion estimation works and is tested. A first CUDA version is written but has not run on a GPU yet, and there are no performance results.
 
 ## The problem
 
@@ -16,9 +16,9 @@ A vehicle's cameras can produce more frames than its GPU can analyze. If every f
 
 | Part | State |
 |---|---|
-| Test images and block-matching tests | CPU tests pass; CUDA tests are off until the code exists |
+| Test images and block-matching tests | CPU tests pass; CUDA tests have not run yet |
 | Block matching on the CPU (reference) | Working |
-| Block matching in CUDA | Not started |
+| Block matching in CUDA | First version written; not yet run on a GPU |
 | Scheduler, detection model, camera networking | Planned |
 
 ## Build and test
