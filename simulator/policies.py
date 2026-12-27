@@ -1,0 +1,61 @@
+"""The two scheduling policies the simulator compares.
+
+Each policy has the same three methods, so the simulator can run either one:
+- add_frame: a camera produced a frame
+- next_frame: the GPU is free; return the frame to process, or None
+- frame_finished: the GPU finished a frame
+"""
+
+from __future__ import annotations
+
+from collections import deque
+
+from scheduler import CameraState, Frame, choose_camera
+
+
+class SimpleQueue:
+    """The baseline: process every frame, in the order it arrived."""
+
+    def __init__(self) -> None:
+        self._waiting: deque[Frame] = deque()
+        self.skipped = 0  # always 0; nothing is ever dropped
+
+    def add_frame(self, frame: Frame) -> None:
+        self._waiting.append(frame)
+
+    def next_frame(self, now_ms: float) -> Frame | None:
+        return self._waiting.popleft() if self._waiting else None
+
+    def frame_finished(self, frame: Frame, now_ms: float) -> None:
+        pass
+
+    def waiting_count(self) -> int:
+        return len(self._waiting)
+
+
+class NewestFrameFirst:
+    """Keep only each camera's newest frame; serve the camera closest to its limit."""
+
+    def __init__(self, limits_ms: list[float]) -> None:
+        self._cameras = [CameraState(limit_ms=limit) for limit in limits_ms]
+        self.skipped = 0
+
+    def add_frame(self, frame: Frame) -> None:
+        camera = self._cameras[frame.camera]
+        if camera.newest is not None:
+            self.skipped += 1  # the older frame is replaced without being used
+        camera.newest = frame
+
+    def next_frame(self, now_ms: float) -> Frame | None:
+        index = choose_camera(self._cameras, now_ms)
+        if index is None:
+            return None
+        frame = self._cameras[index].newest
+        self._cameras[index].newest = None  # so it can't be processed twice
+        return frame
+
+    def frame_finished(self, frame: Frame, now_ms: float) -> None:
+        self._cameras[frame.camera].last_result_ms = now_ms
+
+    def waiting_count(self) -> int:
+        return sum(camera.newest is not None for camera in self._cameras)

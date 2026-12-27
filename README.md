@@ -19,7 +19,8 @@ A vehicle's cameras can produce more frames than its GPU can analyze. If every f
 | Test images and block-matching tests | All pass, including the CUDA tests on an A100 |
 | Block matching on the CPU (reference) | Working |
 | Block matching in CUDA | First version working and timed; not yet optimized |
-| Scheduler, detection model, camera networking | Planned |
+| Scheduling policies | Compared in a [simulator](simulator/simulation.py) with made-up GPU times; not yet connected to a GPU |
+| Detection model, camera networking | Planned |
 
 ## Build and test
 
@@ -29,6 +30,13 @@ Needs CMake 3.21 or newer and a C++17 compiler. The first build downloads Google
 cmake --preset cpu
 cmake --build --preset cpu
 ctest --preset cpu
+```
+
+The scheduling simulator needs only Python 3.10 or newer and pytest:
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install pytest
+.venv/bin/pytest simulator
 ```
 
 The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatch](scripts/adroit/gpu_test.sbatch) shows how to build and test it on a Slurm cluster, and [gpu_bench.sbatch](scripts/adroit/gpu_bench.sbatch) times it.

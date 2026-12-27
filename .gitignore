@@ -6,3 +6,6 @@ build/
 *.nsys-rep
 *.ncu-rep
 data/
+.venv/
+__pycache__/
+.pytest_cache/

@@ -23,3 +23,15 @@ jobs:
         run: cmake --build --preset cpu --parallel
       - name: Test
         run: ctest --preset cpu
+
+  simulator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Test
+        run: |
+          pip install pytest==9.2.0
+          pytest simulator
