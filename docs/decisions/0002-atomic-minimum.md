@@ -1,6 +1,6 @@
 # 2. Pick the best match with an atomic minimum
 
-**Status:** accepted for the first version, not yet implemented
+**Status:** accepted and implemented in the first version; not yet compared with a tournament
 
 ## Problem
 Many GPU threads each score some of the candidate motions for one block. They must agree on a single best score and the motion it belongs to, without a data race.

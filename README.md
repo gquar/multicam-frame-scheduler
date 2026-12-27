@@ -2,7 +2,7 @@
 
 A motion-aware CUDA scheduler for running real-time vision on many cameras with one GPU.
 
-**Status: early development.** The CPU reference version of motion estimation works and is tested. A first CUDA version is written but has not run on a GPU yet, and there are no performance results.
+**Status: early development.** Motion estimation works on the CPU and in a first CUDA version, which gives identical results in tests on an NVIDIA A100. There are no GPU performance results yet.
 
 ## The problem
 
@@ -16,9 +16,9 @@ A vehicle's cameras can produce more frames than its GPU can analyze. If every f
 
 | Part | State |
 |---|---|
-| Test images and block-matching tests | CPU tests pass; CUDA tests have not run yet |
+| Test images and block-matching tests | All pass, including the CUDA tests on an A100 |
 | Block matching on the CPU (reference) | Working |
-| Block matching in CUDA | First version written; not yet run on a GPU |
+| Block matching in CUDA | First version working; not yet timed or optimized |
 | Scheduler, detection model, camera networking | Planned |
 
 ## Build and test
@@ -31,7 +31,7 @@ cmake --build --preset cpu
 ctest --preset cpu
 ```
 
-The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatch](scripts/adroit/gpu_test.sbatch) shows how to build and test it on a Slurm cluster.
+The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatch](scripts/adroit/gpu_test.sbatch) shows how to build and test it on a Slurm cluster, and [gpu_bench.sbatch](scripts/adroit/gpu_bench.sbatch) times it.
 
 ## Design notes
 

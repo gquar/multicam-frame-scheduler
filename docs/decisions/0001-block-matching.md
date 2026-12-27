@@ -1,6 +1,6 @@
 # 1. Use block matching to estimate motion
 
-**Status:** accepted, not yet implemented
+**Status:** accepted and implemented
 
 ## Problem
 The scheduler needs a cheap signal, for every frame, of where something important may be happening.
