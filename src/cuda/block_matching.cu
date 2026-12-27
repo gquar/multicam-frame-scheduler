@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
@@ -131,7 +132,20 @@ void check(cudaError_t error, const char* step) {
     }
 }
 
-MotionField match_blocks_cuda(const Frame& previous, const Frame& current) {
+// Does the work for both public versions. Times each step if timings is not null.
+MotionField run_block_matching(const Frame& previous, const Frame& current, CudaTimings* timings) {
+    auto step_start = std::chrono::steady_clock::now();
+    const auto end_step = [&](double CudaTimings::* step) {
+        if (timings == nullptr) {
+            return;
+        }
+        // GPU work can still be running after the call that started it returns
+        check(cudaDeviceSynchronize(), "wait for the GPU");
+        const auto now = std::chrono::steady_clock::now();
+        timings->*step = std::chrono::duration<double, std::milli>(now - step_start).count();
+        step_start = now;
+    };
+
     validate_frames(previous, current);
 
     const int blocks_x = current.width / kBlockSize;
@@ -147,6 +161,8 @@ MotionField match_blocks_cuda(const Frame& previous, const Frame& current) {
     const std::size_t positions_bytes = positions.size() * sizeof(std::uint16_t);
     const std::size_t results_bytes = results.size() * sizeof(std::uint32_t);
 
+    end_step(&CudaTimings::prepare_ms);
+
     // reserve GPU memory
     std::uint8_t* gpu_previous = nullptr;
     std::uint8_t* gpu_current = nullptr;
@@ -156,6 +172,7 @@ MotionField match_blocks_cuda(const Frame& previous, const Frame& current) {
     check(cudaMalloc(&gpu_current, frame_bytes), "reserve memory for the current frame");
     check(cudaMalloc(&gpu_positions, positions_bytes), "reserve memory for the positions table");
     check(cudaMalloc(&gpu_results, results_bytes), "reserve memory for the results");
+    end_step(&CudaTimings::reserve_ms);
 
     // copy the inputs to the GPU
     check(cudaMemcpy(gpu_previous, previous.pixels.data(), frame_bytes, cudaMemcpyHostToDevice),
@@ -164,20 +181,24 @@ MotionField match_blocks_cuda(const Frame& previous, const Frame& current) {
           "copy the current frame");
     check(cudaMemcpy(gpu_positions, positions.data(), positions_bytes, cudaMemcpyHostToDevice),
           "copy the positions table");
+    end_step(&CudaTimings::copy_in_ms);
 
     // one thread block per image block
     match_blocks_kernel<<<block_count, kThreadsPerBlock>>>(
         gpu_previous, gpu_current, current.width, current.height, gpu_positions, gpu_results);
     check(cudaGetLastError(), "start the kernel");
+    end_step(&CudaTimings::kernel_ms);
 
     // copy the answers back; this waits for the kernel to finish
     check(cudaMemcpy(results.data(), gpu_results, results_bytes, cudaMemcpyDeviceToHost),
           "copy the results back");
+    end_step(&CudaTimings::copy_out_ms);
 
     check(cudaFree(gpu_previous), "free the previous frame");
     check(cudaFree(gpu_current), "free the current frame");
     check(cudaFree(gpu_positions), "free the positions table");
     check(cudaFree(gpu_results), "free the results");
+    end_step(&CudaTimings::release_ms);
 
     MotionField field;
     field.blocks_x = blocks_x;
@@ -192,8 +213,18 @@ MotionField match_blocks_cuda(const Frame& previous, const Frame& current) {
         motion.score = packed >> 16;
         field.vectors.push_back(motion);
     }
+    end_step(&CudaTimings::unpack_ms);
 
     return field;
+}
+
+MotionField match_blocks_cuda(const Frame& previous, const Frame& current) {
+    return run_block_matching(previous, current, nullptr);
+}
+
+MotionField match_blocks_cuda_timed(const Frame& previous, const Frame& current,
+                                    CudaTimings& timings) {
+    return run_block_matching(previous, current, &timings);
 }
 
 }  // namespace mfs

@@ -43,4 +43,20 @@ MotionField match_blocks_cpu(const Frame& previous, const Frame& current);
 // and the result back on every call.
 MotionField match_blocks_cuda(const Frame& previous, const Frame& current);
 
+// Where the time in one CUDA call went, in milliseconds.
+struct CudaTimings {
+    double prepare_ms = 0;   // CPU work before the GPU is used
+    double reserve_ms = 0;   // reserving GPU memory
+    double copy_in_ms = 0;   // frames and tie-rule table to the GPU
+    double kernel_ms = 0;    // starting the kernel and waiting for it
+    double copy_out_ms = 0;  // results back to the CPU
+    double release_ms = 0;   // freeing GPU memory
+    double unpack_ms = 0;    // turning packed results into motion vectors
+};
+
+// Same result as match_blocks_cuda. Waits for the GPU after every step so that
+// each one can be timed, which can make the whole call slightly slower.
+MotionField match_blocks_cuda_timed(const Frame& previous, const Frame& current,
+                                    CudaTimings& timings);
+
 }  // namespace mfs

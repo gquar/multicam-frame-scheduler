@@ -179,6 +179,16 @@ TEST(BlockMatchingCuda, MatchesTheCpuVersion) {
     }
 }
 
+TEST(BlockMatchingCuda, TimedVersionGivesTheSameAnswer) {
+    const Frame previous = make_noise(kWidth, kHeight, 1);
+    const Frame current = shift(previous, 5, 3, 2);
+    CudaTimings timings;
+    expect_same(match_blocks_cuda(previous, current),
+                match_blocks_cuda_timed(previous, current, timings));
+    EXPECT_GT(timings.kernel_ms, 0);
+    EXPECT_GT(timings.copy_in_ms, 0);
+}
+
 TEST(BlockMatchingCuda, RepeatedRunsAreIdentical) {
     const Frame previous = make_noise(kWidth, kHeight, 1);
     const Frame current = make_noise(kWidth, kHeight, 3);

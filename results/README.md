@@ -1,5 +1,5 @@
 # Results
 
-No measurements yet.
+- [First CUDA version, 2026-12-27](2026-12-27-first-cuda-version.md): 1.43 ms per 1280x720 frame on an A100 slice, including data copies
 
 Each result will record the GPU model (and slice, if any), driver and CUDA versions, compiler settings, commit, image size, number of runs, median and 95th percentile, and whether data copies are included.
