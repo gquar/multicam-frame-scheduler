@@ -1,6 +1,7 @@
 import math
 
-from policies import NewestFrameFirst, SimpleQueue
+from policies import NewestFrameFirst, SimpleQueue, UrgentFirst
+from scheduler import Situation
 from simulation import Camera, simulate
 
 PERIOD_MS = 1000 / 30
@@ -80,3 +81,51 @@ def test_a_camera_that_never_gets_a_result_has_the_longest_gap():
     late = Camera(period_ms=10, offset_ms=9999)
     report = simulate([Camera(10), late], NewestFrameFirst([100, 100]), 5, duration_ms=500)
     assert report.longest_gap_ms(1) == 500
+
+
+# Driving forward with the left signal on.
+FRONT, LEFT, RIGHT, REAR = range(4)
+SITUATIONS = [
+    Situation(in_travel_direction=True, motion=0.4),
+    Situation(signal_on=True, motion=0.1),
+    Situation(motion=0.8),
+    Situation(motion=0.1),
+]
+
+
+def run_four_cameras(policy, gpu_ms):
+    cameras = [Camera(PERIOD_MS, offset_ms=i * PERIOD_MS / 4) for i in range(4)]
+    return simulate(cameras, policy, gpu_ms, duration_ms=10_000)
+
+
+def results_per_camera(report):
+    return [sum(r.frame.camera == camera for r in report.results) for camera in range(4)]
+
+
+def test_each_camera_keeps_its_own_limit():
+    limits = [100.0, 100.0, 200.0, 200.0]
+    report = run_four_cameras(NewestFrameFirst(limits), gpu_ms=20)
+    for camera, limit in enumerate(limits):
+        assert report.longest_gap_ms(camera) <= limit + 1e-6
+    front, left, right, rear = results_per_camera(report)
+    assert min(front, left) > 2 * max(right, rear)
+
+
+def test_urgent_cameras_get_more_results_and_no_limit_is_missed():
+    limits = [200.0] * 4
+    even = run_four_cameras(NewestFrameFirst(limits), gpu_ms=20)
+    urgent = run_four_cameras(UrgentFirst(limits, SITUATIONS, gpu_ms=20), gpu_ms=20)
+
+    assert results_per_camera(urgent)[FRONT] > 2 * results_per_camera(even)[FRONT]
+    front, left, right, rear = results_per_camera(urgent)
+    assert front > left > right >= rear
+    for camera in range(4):
+        assert urgent.longest_gap_ms(camera) <= 200 + 1e-6
+
+
+def test_with_no_spare_time_urgency_changes_nothing():
+    # Four cameras x 60 ms is 240 ms a round, longer than the limit.
+    limits = [200.0] * 4
+    even = run_four_cameras(NewestFrameFirst(limits), gpu_ms=60)
+    urgent = run_four_cameras(UrgentFirst(limits, SITUATIONS, gpu_ms=60), gpu_ms=60)
+    assert urgent.results[4:] == even.results[4:]

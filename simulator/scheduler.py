@@ -5,7 +5,7 @@ All times are in milliseconds on the simulator's clock.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -16,6 +16,15 @@ class Frame:
     captured_ms: float
 
 
+@dataclass(frozen=True)
+class Situation:
+    """Why a camera might matter more than the others right now."""
+
+    in_travel_direction: bool = False
+    signal_on: bool = False  # the turn signal on this camera's side
+    motion: float = 0.0  # share of the picture that is moving, from 0 to 1
+
+
 @dataclass
 class CameraState:
     """What the scheduler remembers about one camera."""
@@ -23,6 +32,7 @@ class CameraState:
     limit_ms: float  # longest allowed time between results
     last_result_ms: float = 0.0
     newest: Frame | None = None  # a newer frame replaces this one
+    situation: Situation = field(default_factory=Situation)
 
 
 def choose_camera(cameras: list[CameraState], now_ms: float) -> int | None:
@@ -44,3 +54,48 @@ def choose_camera(cameras: list[CameraState], now_ms: float) -> int | None:
             best_time_left = time_left
 
     return best
+
+
+def urgency(situation: Situation) -> tuple[bool, bool, float]:
+    """Rank a camera: direction of travel first, then turn signal, then motion.
+
+    Python compares tuples from left to right, so motion only decides between
+    cameras that are equal on the first two.
+    """
+    return (situation.in_travel_direction, situation.signal_on, situation.motion)
+
+
+def choose_most_urgent(cameras: list[CameraState]) -> int | None:
+    """Return the most urgent camera that has a waiting frame, or None."""
+    waiting = [i for i, camera in enumerate(cameras) if camera.newest is not None]
+    # max keeps the first of equals, so the lower index wins
+    return max(waiting, key=lambda i: urgency(cameras[i].situation), default=None)
+
+
+def has_spare_time(cameras: list[CameraState], first: int, now_ms: float, gpu_ms: float) -> bool:
+    """Could every other camera still meet its limit if `first` ran now?
+
+    Assumes the others then run one at a time, closest to its limit first.
+    Cameras with no waiting frame count too, since their next frame needs a turn.
+    """
+    deadlines = sorted(
+        camera.last_result_ms + camera.limit_ms
+        for index, camera in enumerate(cameras)
+        if index != first
+    )
+    finish_ms = now_ms + gpu_ms  # when `first` is done
+    for deadline_ms in deadlines:
+        finish_ms += gpu_ms
+        if finish_ms > deadline_ms:
+            return False
+    return True
+
+
+def choose_camera_with_urgency(
+    cameras: list[CameraState], now_ms: float, gpu_ms: float
+) -> int | None:
+    """Pick the most urgent camera if there is time to spare, else use the limits."""
+    urgent = choose_most_urgent(cameras)
+    if urgent is not None and has_spare_time(cameras, urgent, now_ms, gpu_ms):
+        return urgent
+    return choose_camera(cameras, now_ms)

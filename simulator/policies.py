@@ -1,6 +1,6 @@
-"""The two scheduling policies the simulator compares.
+"""The scheduling policies the simulator compares.
 
-Each policy has the same three methods, so the simulator can run either one:
+Each policy has the same three methods, so the simulator can run any of them:
 - add_frame: a camera produced a frame
 - next_frame: the GPU is free; return the frame to process, or None
 - frame_finished: the GPU finished a frame
@@ -10,7 +10,13 @@ from __future__ import annotations
 
 from collections import deque
 
-from scheduler import CameraState, Frame, choose_camera
+from scheduler import (
+    CameraState,
+    Frame,
+    Situation,
+    choose_camera,
+    choose_camera_with_urgency,
+)
 
 
 class SimpleQueue:
@@ -47,15 +53,33 @@ class NewestFrameFirst:
         camera.newest = frame
 
     def next_frame(self, now_ms: float) -> Frame | None:
-        index = choose_camera(self._cameras, now_ms)
+        index = self._choose(now_ms)
         if index is None:
             return None
         frame = self._cameras[index].newest
         self._cameras[index].newest = None  # so it can't be processed twice
         return frame
 
+    def _choose(self, now_ms: float) -> int | None:
+        return choose_camera(self._cameras, now_ms)
+
     def frame_finished(self, frame: Frame, now_ms: float) -> None:
         self._cameras[frame.camera].last_result_ms = now_ms
 
     def waiting_count(self) -> int:
         return sum(camera.newest is not None for camera in self._cameras)
+
+
+class UrgentFirst(NewestFrameFirst):
+    """Like NewestFrameFirst, but gives spare time to the most urgent camera."""
+
+    def __init__(
+        self, limits_ms: list[float], situations: list[Situation], gpu_ms: float
+    ) -> None:
+        super().__init__(limits_ms)
+        for camera, situation in zip(self._cameras, situations, strict=True):
+            camera.situation = situation
+        self._gpu_ms = gpu_ms  # expected time to process one frame
+
+    def _choose(self, now_ms: float) -> int | None:
+        return choose_camera_with_urgency(self._cameras, now_ms, self._gpu_ms)

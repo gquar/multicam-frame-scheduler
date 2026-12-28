@@ -1,4 +1,12 @@
-from scheduler import CameraState, Frame, choose_camera
+from scheduler import (
+    CameraState,
+    Frame,
+    Situation,
+    choose_camera,
+    choose_camera_with_urgency,
+    choose_most_urgent,
+    has_spare_time,
+)
 
 
 def camera(limit_ms, last_result_ms, has_frame=True):
@@ -40,3 +48,60 @@ def test_equally_urgent_cameras_go_in_index_order():
 def test_camera_zero_can_win():
     # Index 0 counts as false in Python, so check it is not mistaken for None.
     assert choose_camera([camera(100, 410), camera(100, 480)], now_ms=500) == 0
+
+
+def camera_with(time_left_ms, situation=Situation(), has_frame=True):
+    """A camera with this much time left at 500 ms."""
+    state = camera(limit_ms=200, last_result_ms=300 + time_left_ms, has_frame=has_frame)
+    state.situation = situation
+    return state
+
+
+AHEAD = Situation(in_travel_direction=True, motion=0.4)
+SIGNAL = Situation(signal_on=True, motion=0.1)
+BUSY = Situation(motion=0.8)
+CALM = Situation(motion=0.1)
+
+
+def test_urgency_is_direction_then_signal_then_motion():
+    cameras = [camera_with(100, s) for s in (CALM, BUSY, SIGNAL, AHEAD)]
+    order = []
+    while (index := choose_most_urgent(cameras)) is not None:
+        order.append(index)
+        cameras[index].newest = None
+    assert order == [3, 2, 1, 0]
+
+
+def test_spare_time_goes_to_the_most_urgent_camera():
+    rear, left = camera_with(100, CALM), camera_with(150, SIGNAL)
+    assert choose_camera([rear, left], now_ms=500) == 0
+    assert choose_camera_with_urgency([rear, left], now_ms=500, gpu_ms=10) == 1
+
+
+def test_a_camera_in_danger_goes_before_an_urgent_one():
+    # If left ran first, rear would finish in 20 ms.
+    for rear_time_left, expected in ((20, 1), (19, 0)):
+        cameras = [camera_with(rear_time_left, CALM), camera_with(150, SIGNAL)]
+        assert choose_camera_with_urgency(cameras, now_ms=500, gpu_ms=10) == expected
+
+
+def test_spare_time_counts_every_camera_that_shares_the_gpu():
+    # With left first, the others finish at 20, 30 and 40 ms.
+    left = camera_with(150, SIGNAL)
+    fits = [left, camera_with(50), camera_with(25), camera_with(45)]
+    too_tight = [left, camera_with(50), camera_with(25), camera_with(28)]
+    assert has_spare_time(fits, 0, now_ms=500, gpu_ms=10)
+    assert not has_spare_time(too_tight, 0, now_ms=500, gpu_ms=10)
+    assert choose_camera_with_urgency(too_tight, now_ms=500, gpu_ms=10) == 2
+
+
+def test_the_urgent_camera_needs_a_waiting_frame():
+    cameras = [camera_with(150, AHEAD, has_frame=False), camera_with(150, CALM)]
+    assert choose_camera_with_urgency(cameras, now_ms=500, gpu_ms=10) == 1
+    cameras[1].newest = None
+    assert choose_camera_with_urgency(cameras, now_ms=500, gpu_ms=10) is None
+
+
+def test_a_camera_without_a_frame_still_needs_a_turn():
+    cameras = [camera_with(150, SIGNAL), camera_with(15, CALM, has_frame=False)]
+    assert not has_spare_time(cameras, 0, now_ms=500, gpu_ms=10)
