@@ -105,3 +105,11 @@ def test_the_urgent_camera_needs_a_waiting_frame():
 def test_a_camera_without_a_frame_still_needs_a_turn():
     cameras = [camera_with(150, SIGNAL), camera_with(15, CALM, has_frame=False)]
     assert not has_spare_time(cameras, 0, now_ms=500, gpu_ms=10)
+
+
+def test_the_reserve_is_counted_once():
+    # With left first and 5 ms held back, the others finish at 25 and 35 ms.
+    left = camera_with(150, SIGNAL)
+    for last, expected in ((35, True), (34, False)):
+        cameras = [left, camera_with(25), camera_with(last)]
+        assert has_spare_time(cameras, 0, now_ms=500, gpu_ms=10, reserve_ms=5) == expected

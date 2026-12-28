@@ -71,15 +71,27 @@ class NewestFrameFirst:
 
 
 class UrgentFirst(NewestFrameFirst):
-    """Like NewestFrameFirst, but gives spare time to the most urgent camera."""
+    """Like NewestFrameFirst, but gives spare time to the most urgent camera.
+
+    When checking for spare time, it assumes that each frame takes planned_gpu_ms
+    and that one of them takes reserve_ms longer. Higher values protect the limits
+    better but leave less spare time.
+    """
 
     def __init__(
-        self, limits_ms: list[float], situations: list[Situation], gpu_ms: float
+        self,
+        limits_ms: list[float],
+        situations: list[Situation],
+        planned_gpu_ms: float,
+        reserve_ms: float = 0.0,
     ) -> None:
         super().__init__(limits_ms)
         for camera, situation in zip(self._cameras, situations, strict=True):
             camera.situation = situation
-        self._gpu_ms = gpu_ms  # expected time to process one frame
+        self._planned_gpu_ms = planned_gpu_ms
+        self._reserve_ms = reserve_ms
 
     def _choose(self, now_ms: float) -> int | None:
-        return choose_camera_with_urgency(self._cameras, now_ms, self._gpu_ms)
+        return choose_camera_with_urgency(
+            self._cameras, now_ms, self._planned_gpu_ms, self._reserve_ms
+        )

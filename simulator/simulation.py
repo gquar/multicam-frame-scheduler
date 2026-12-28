@@ -1,11 +1,13 @@
 """Simulates cameras sharing one GPU, to compare scheduling policies.
 
 Nothing here uses a real GPU or real video. The clock jumps from one event to the
-next, and each frame takes a fixed, made-up time to process.
+next, and the time to process each frame is made up. It can be fixed or vary.
 """
 
 from __future__ import annotations
 
+import random
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from policies import NewestFrameFirst, SimpleQueue
@@ -45,28 +47,51 @@ class Report:
     camera_count: int
     duration_ms: float
 
-    def longest_gap_ms(self, camera: int) -> float:
-        """The longest this camera went between results.
+    def gaps_ms(self, camera: int) -> list[float]:
+        """How long this camera went between results, each time.
 
         The start and end of the run count too, so a camera that never got a
-        result has a gap as long as the whole run.
+        result has one gap as long as the whole run.
         """
         times = [r.finished_ms for r in self.results if r.frame.camera == camera]
         times = [0.0, *times, self.duration_ms]
-        return max(later - earlier for earlier, later in zip(times, times[1:]))
+        return [later - earlier for earlier, later in zip(times, times[1:])]
+
+    def longest_gap_ms(self, camera: int) -> float:
+        return max(self.gaps_ms(camera))
+
+    def missed_limits(self, camera: int, limit_ms: float) -> int:
+        """How many times this camera went longer than its limit."""
+        rounding = 1e-6  # so that a result exactly on time is not a miss
+        return sum(gap > limit_ms + rounding for gap in self.gaps_ms(camera))
+
+
+def varying_gpu_ms(seed: int) -> Callable[[], float]:
+    """Made-up GPU times: usually 20 ms, 5% take 30 ms and 1% take 80 ms.
+
+    The same seed always gives the same times, so policies can be compared on
+    equal terms.
+    """
+    rng = random.Random(seed)
+    return lambda: rng.choices([20.0, 30.0, 80.0], weights=[94, 5, 1])[0]
 
 
 def simulate(
     cameras: list[Camera],
     policy: SimpleQueue | NewestFrameFirst,
-    gpu_ms: float,
+    gpu_ms: float | Callable[[], float],
     duration_ms: float,
 ) -> Report:
-    """Run the cameras through one policy for duration_ms of simulated time."""
+    """Run the cameras through one policy for duration_ms of simulated time.
+
+    gpu_ms is the time to process a frame, or a function that returns the time
+    for the next one.
+    """
     frames_made = [0] * len(cameras)
     results: list[Result] = []
     processing: Frame | None = None  # None means the GPU is free
     started_ms = 0.0
+    finishes_ms = 0.0
 
     def next_capture_ms(index: int) -> float:
         camera = cameras[index]
@@ -76,13 +101,13 @@ def simulate(
         # jump to the earliest upcoming event
         events = [next_capture_ms(i) for i in range(len(cameras))]
         if processing is not None:
-            events.append(started_ms + gpu_ms)
+            events.append(finishes_ms)
         now = min(events, default=float("inf"))
         if now > duration_ms:
             break
 
         # handle everything that happens now, before choosing what to run next
-        if processing is not None and started_ms + gpu_ms <= now:
+        if processing is not None and finishes_ms <= now:
             results.append(Result(processing, started_ms, now))
             policy.frame_finished(processing, now)
             processing = None
@@ -93,7 +118,9 @@ def simulate(
 
         if processing is None:
             processing = policy.next_frame(now)
-            started_ms = now
+            if processing is not None:
+                started_ms = now
+                finishes_ms = now + (gpu_ms() if callable(gpu_ms) else gpu_ms)
 
     return Report(
         results=results,

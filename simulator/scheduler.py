@@ -72,18 +72,25 @@ def choose_most_urgent(cameras: list[CameraState]) -> int | None:
     return max(waiting, key=lambda i: urgency(cameras[i].situation), default=None)
 
 
-def has_spare_time(cameras: list[CameraState], first: int, now_ms: float, gpu_ms: float) -> bool:
+def has_spare_time(
+    cameras: list[CameraState],
+    first: int,
+    now_ms: float,
+    gpu_ms: float,
+    reserve_ms: float = 0.0,
+) -> bool:
     """Could every other camera still meet its limit if `first` ran now?
 
     Assumes the others then run one at a time, closest to its limit first.
     Cameras with no waiting frame count too, since their next frame needs a turn.
+    reserve_ms is extra time held back once, in case one frame is very slow.
     """
     deadlines = sorted(
         camera.last_result_ms + camera.limit_ms
         for index, camera in enumerate(cameras)
         if index != first
     )
-    finish_ms = now_ms + gpu_ms  # when `first` is done
+    finish_ms = now_ms + reserve_ms + gpu_ms  # when `first` is done, at worst
     for deadline_ms in deadlines:
         finish_ms += gpu_ms
         if finish_ms > deadline_ms:
@@ -92,10 +99,10 @@ def has_spare_time(cameras: list[CameraState], first: int, now_ms: float, gpu_ms
 
 
 def choose_camera_with_urgency(
-    cameras: list[CameraState], now_ms: float, gpu_ms: float
+    cameras: list[CameraState], now_ms: float, gpu_ms: float, reserve_ms: float = 0.0
 ) -> int | None:
     """Pick the most urgent camera if there is time to spare, else use the limits."""
     urgent = choose_most_urgent(cameras)
-    if urgent is not None and has_spare_time(cameras, urgent, now_ms, gpu_ms):
+    if urgent is not None and has_spare_time(cameras, urgent, now_ms, gpu_ms, reserve_ms):
         return urgent
     return choose_camera(cameras, now_ms)

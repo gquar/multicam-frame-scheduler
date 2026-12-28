@@ -2,7 +2,7 @@ import math
 
 from policies import NewestFrameFirst, SimpleQueue, UrgentFirst
 from scheduler import Situation
-from simulation import Camera, simulate
+from simulation import Camera, simulate, varying_gpu_ms
 
 PERIOD_MS = 1000 / 30
 
@@ -114,7 +114,7 @@ def test_each_camera_keeps_its_own_limit():
 def test_urgent_cameras_get_more_results_and_no_limit_is_missed():
     limits = [200.0] * 4
     even = run_four_cameras(NewestFrameFirst(limits), gpu_ms=20)
-    urgent = run_four_cameras(UrgentFirst(limits, SITUATIONS, gpu_ms=20), gpu_ms=20)
+    urgent = run_four_cameras(UrgentFirst(limits, SITUATIONS, planned_gpu_ms=20), gpu_ms=20)
 
     assert results_per_camera(urgent)[FRONT] > 2 * results_per_camera(even)[FRONT]
     front, left, right, rear = results_per_camera(urgent)
@@ -127,5 +127,45 @@ def test_with_no_spare_time_urgency_changes_nothing():
     # Four cameras x 60 ms is 240 ms a round, longer than the limit.
     limits = [200.0] * 4
     even = run_four_cameras(NewestFrameFirst(limits), gpu_ms=60)
-    urgent = run_four_cameras(UrgentFirst(limits, SITUATIONS, gpu_ms=60), gpu_ms=60)
+    urgent = run_four_cameras(UrgentFirst(limits, SITUATIONS, planned_gpu_ms=60), gpu_ms=60)
     assert urgent.results[4:] == even.results[4:]
+
+
+def test_gpu_times_that_vary_worked_out_by_hand():
+    # The first frame takes 25 ms and the second 5 ms.
+    times = iter([25, 5, 100])
+    report = simulate(
+        [Camera(10)], NewestFrameFirst([100]), gpu_ms=lambda: next(times), duration_ms=40
+    )
+    assert [(r.started_ms, r.finished_ms) for r in report.results] == [(0, 25), (25, 30)]
+    assert report.gaps_ms(0) == [25, 5, 10]
+    assert report.missed_limits(0, limit_ms=25) == 0  # exactly on time
+    assert report.missed_limits(0, limit_ms=9) == 2
+
+
+def test_the_same_seed_gives_the_same_gpu_times():
+    first, again, other = varying_gpu_ms(1), varying_gpu_ms(1), varying_gpu_ms(2)
+    times = [first() for _ in range(1000)]
+    assert times == [again() for _ in range(1000)]
+    assert times != [other() for _ in range(1000)]
+    assert set(times) == {20, 30, 80}
+
+
+def test_a_reserve_protects_limits_better_than_planning_for_slower_frames():
+    # A reserve covers one 80 ms frame. Planning 30 ms per frame does not.
+    cameras = [Camera(PERIOD_MS, offset_ms=i * PERIOD_MS / 4) for i in range(4)]
+    limits = [200.0] * 4
+
+    def run(policy):
+        report = simulate(cameras, policy, varying_gpu_ms(seed=1), duration_ms=60_000)
+        misses = sum(report.missed_limits(camera, 200) for camera in range(4))
+        return misses, results_per_camera(report)[FRONT]
+
+    typical, _ = run(UrgentFirst(limits, SITUATIONS, planned_gpu_ms=20))
+    slower, _ = run(UrgentFirst(limits, SITUATIONS, planned_gpu_ms=30))
+    reserve, front = run(UrgentFirst(limits, SITUATIONS, planned_gpu_ms=20, reserve_ms=60))
+    _, front_without_urgency = run(NewestFrameFirst(limits))
+
+    assert typical > 2 * slower
+    assert slower > 5 * reserve
+    assert front > 1.5 * front_without_urgency
