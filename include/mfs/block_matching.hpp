@@ -39,11 +39,12 @@ struct MotionField {
 // Both versions must return identical results.
 MotionField match_blocks_cpu(const Frame& previous, const Frame& current);
 
-// Where the CUDA kernel reads pixels from while it searches. The results are the
-// same; only the speed differs.
+// How the CUDA kernel reads and compares pixels. The results are the same; only
+// the speed differs.
 enum class CudaVersion {
     kGlobalMemory,  // straight from the GPU's main memory
     kSharedMemory,  // from a copy that each thread block makes in shared memory
+    kPackedPixels,  // like kSharedMemory, but compares four pixels at a time
 };
 
 // Available only when built with MFS_ENABLE_CUDA. Copies both frames to the GPU

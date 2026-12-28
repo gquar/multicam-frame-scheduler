@@ -198,6 +198,121 @@ __global__ void match_blocks_shared_kernel(const std::uint8_t* previous,
     }
 }
 
+// The packed kernel reads four pixels at a time, as one 32-bit word. Rows of its
+// search area are padded from 47 to 48 pixels so that each starts on a new word.
+constexpr int kPixelsPerWord = 4;
+constexpr int kBlockWords = kBlockSize / kPixelsPerWord;
+constexpr int kSearchWords = (kSearchSize + kPixelsPerWord - 1) / kPixelsPerWord;
+
+// Like shared_block_score, but compares four pixels at a time.
+__device__ std::uint32_t packed_block_score(const std::uint32_t* block, const std::uint32_t* search,
+                                            int match_col, int match_row) {
+    // a match can start partway through a word
+    int first_word = match_col / kPixelsPerWord;
+    int shift_bits = 8 * (match_col % kPixelsPerWord);
+
+    std::uint32_t total = 0;
+    for (int y = 0; y < kBlockSize; y++) {
+        const std::uint32_t* row = search + (match_row + y) * kSearchWords + first_word;
+        std::uint32_t left = row[0];
+        for (int w = 0; w < kBlockWords; w++) {
+            // the four pixels we need are split between two neighboring words
+            std::uint32_t right = row[w + 1];
+            std::uint32_t four = __funnelshift_r(left, right, shift_bits);
+
+            total += __vsadu4(four, block[y * kBlockWords + w]);
+            left = right;
+        }
+    }
+    return total;
+}
+
+// The same search as match_blocks_shared_kernel, with four pixels per comparison.
+__global__ void match_blocks_packed_kernel(const std::uint8_t* previous,
+                                           const std::uint8_t* current, int width, int height,
+                                           const std::uint16_t* positions, std::uint32_t* results) {
+    // one copy of each for the whole thread block
+    __shared__ std::uint32_t best;
+    __shared__ std::uint32_t block[kBlockSize * kBlockWords];
+    __shared__ std::uint32_t search[kSearchSize * kSearchWords];
+
+    if (threadIdx.x == 0) {
+        best = 0xFFFFFFFF;
+    }
+
+    // the pixel corner of this thread block's image block
+    int blocks_x = width / kBlockSize;
+    int block_x = (blockIdx.x % blocks_x) * kBlockSize;
+    int block_y = (blockIdx.x / blocks_x) * kBlockSize;
+
+    // the frame pixel that goes first in the search area; can be outside the frame
+    int search_left = block_x - kMotionMax;
+    int search_top = block_y - kMotionMax;
+
+    // fill the words one pixel at a time
+    auto* block_pixels = reinterpret_cast<std::uint8_t*>(block);
+    auto* search_pixels = reinterpret_cast<std::uint8_t*>(search);
+
+    static_assert(kThreadsPerBlock == kBlockSize * kBlockSize);
+    int t = threadIdx.x;
+    int block_col = t % kBlockSize;
+    int block_row = t / kBlockSize;
+    block_pixels[t] = current[(block_y + block_row) * width + (block_x + block_col)];
+
+    for (int i = t; i < kSearchSize * kSearchSize; i += blockDim.x) {
+        int col = i % kSearchSize;
+        int row = i / kSearchSize;
+        int frame_x = search_left + col;
+        int frame_y = search_top + row;
+
+        // no motion tested below uses a pixel outside the frame
+        if (frame_x < 0 || frame_x >= width || frame_y < 0 || frame_y >= height) {
+            continue;
+        }
+        search_pixels[row * kSearchWords * kPixelsPerWord + col] =
+            previous[frame_y * width + frame_x];
+    }
+
+    // a thread's motions use pixels that other threads copied
+    __syncthreads();
+
+    // this thread's best so far, not shared
+    std::uint32_t mine = 0xFFFFFFFF;
+
+    for (int k = 0; k < 4; k++) {
+        int m = threadIdx.x + blockDim.x * k;
+
+        int dx = kMotionMin + m % kMotionsPerRow;
+        int dy = kMotionMin + m / kMotionsPerRow;
+
+        int previous_x = block_x - dx;
+        int previous_y = block_y - dy;
+
+        if ((previous_x < 0 || previous_x + kBlockSize > width) ||
+            (previous_y < 0 || previous_y + kBlockSize > height)) {
+            continue;
+        }
+
+        // where the match starts inside the search area
+        int match_col = previous_x - search_left;
+        int match_row = previous_y - search_top;
+
+        std::uint32_t score = packed_block_score(block, search, match_col, match_row);
+
+        std::uint32_t packed = (score << 16) | positions[m];
+        if (packed < mine) {
+            mine = packed;
+        }
+    }
+
+    atomicMin(&best, mine);
+
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        results[blockIdx.x] = best;
+    }
+}
+
 // Lists the motion numbers in tie-rule order: shortest motion first, then
 // smallest dy, then smallest dx.
 std::vector<int> motions_in_tie_order() {
@@ -287,12 +402,22 @@ MotionField run_block_matching(const Frame& previous, const Frame& current, Cuda
     end_step(&CudaTimings::copy_in_ms);
 
     // one thread block per image block
-    if (version == CudaVersion::kSharedMemory) {
-        match_blocks_shared_kernel<<<block_count, kThreadsPerBlock>>>(
-            gpu_previous, gpu_current, current.width, current.height, gpu_positions, gpu_results);
-    } else {
-        match_blocks_kernel<<<block_count, kThreadsPerBlock>>>(
-            gpu_previous, gpu_current, current.width, current.height, gpu_positions, gpu_results);
+    switch (version) {
+        case CudaVersion::kGlobalMemory:
+            match_blocks_kernel<<<block_count, kThreadsPerBlock>>>(gpu_previous, gpu_current,
+                                                                   current.width, current.height,
+                                                                   gpu_positions, gpu_results);
+            break;
+        case CudaVersion::kSharedMemory:
+            match_blocks_shared_kernel<<<block_count, kThreadsPerBlock>>>(
+                gpu_previous, gpu_current, current.width, current.height, gpu_positions,
+                gpu_results);
+            break;
+        case CudaVersion::kPackedPixels:
+            match_blocks_packed_kernel<<<block_count, kThreadsPerBlock>>>(
+                gpu_previous, gpu_current, current.width, current.height, gpu_positions,
+                gpu_results);
+            break;
     }
     check(cudaGetLastError(), "start the kernel");
     end_step(&CudaTimings::kernel_ms);

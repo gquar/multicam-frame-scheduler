@@ -71,11 +71,12 @@ double median_step(const std::vector<mfs::CudaTimings>& timings, double mfs::Cud
 }
 
 // Alternates between the versions, so that a change in the GPU's clock speed
-// affects both of them.
+// affects all of them.
 void report_cuda(const FramePair& frames, int warmups, int runs) {
     CudaRuns versions[] = {
         {"cuda global", mfs::CudaVersion::kGlobalMemory, {}, {}},
         {"cuda shared", mfs::CudaVersion::kSharedMemory, {}, {}},
+        {"cuda packed", mfs::CudaVersion::kPackedPixels, {}, {}},
     };
     for (int i = 0; i < warmups + runs; ++i) {
         for (CudaRuns& each : versions) {
@@ -102,11 +103,11 @@ void report_cuda(const FramePair& frames, int warmups, int runs) {
     }
 
     const auto print_step = [&](const char* name, double mfs::CudaTimings::* step) {
-        std::printf("  %-9s %8.3f %8.3f\n", name, median_step(versions[0].steps, step),
-                    median_step(versions[1].steps, step));
+        std::printf("  %-9s %8.3f %8.3f %8.3f\n", name, median_step(versions[0].steps, step),
+                    median_step(versions[1].steps, step), median_step(versions[2].steps, step));
     };
     std::printf("cuda step medians in ms, runs=%d\n", runs);
-    std::printf("  %-9s %8s %8s\n", "", "global", "shared");
+    std::printf("  %-9s %8s %8s %8s\n", "", "global", "shared", "packed");
     print_step("prepare", &mfs::CudaTimings::prepare_ms);
     print_step("reserve", &mfs::CudaTimings::reserve_ms);
     print_step("copy in", &mfs::CudaTimings::copy_in_ms);

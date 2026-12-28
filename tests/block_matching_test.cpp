@@ -165,10 +165,18 @@ void expect_same(const MotionField& expected, const MotionField& actual) {
 class BlockMatchingCuda : public ::testing::TestWithParam<CudaVersion> {};
 
 INSTANTIATE_TEST_SUITE_P(Versions, BlockMatchingCuda,
-                         ::testing::Values(CudaVersion::kGlobalMemory, CudaVersion::kSharedMemory),
+                         ::testing::Values(CudaVersion::kGlobalMemory, CudaVersion::kSharedMemory,
+                                           CudaVersion::kPackedPixels),
                          [](const auto& info) {
-                             return info.param == CudaVersion::kSharedMemory ? "SharedMemory"
-                                                                             : "GlobalMemory";
+                             switch (info.param) {
+                                 case CudaVersion::kGlobalMemory:
+                                     return "GlobalMemory";
+                                 case CudaVersion::kSharedMemory:
+                                     return "SharedMemory";
+                                 case CudaVersion::kPackedPixels:
+                                     return "PackedPixels";
+                             }
+                             return "Unknown";
                          });
 
 TEST_P(BlockMatchingCuda, MatchesTheCpuVersion) {
