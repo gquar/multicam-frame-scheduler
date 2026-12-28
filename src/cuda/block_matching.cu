@@ -96,6 +96,108 @@ __global__ void match_blocks_kernel(const std::uint8_t* previous, const std::uin
     }
 }
 
+// Pixels per side of the search area: everything the motions of one image block
+// can reach in the previous frame.
+constexpr int kSearchSize = kBlockSize + kMotionsPerRow - 1;
+
+// Like block_score, but reads the copies in shared memory. (match_col, match_row)
+// is the top-left corner of the match inside the search area.
+__device__ std::uint32_t shared_block_score(const std::uint8_t* block, const std::uint8_t* search,
+                                            int match_col, int match_row) {
+    std::uint32_t total = 0;
+    for (int y = 0; y < kBlockSize; y++) {
+        for (int x = 0; x < kBlockSize; x++) {
+            int iprev = (match_row + y) * kSearchSize + (match_col + x);
+            int icurr = y * kBlockSize + x;
+
+            total += absolute_difference(search[iprev], block[icurr]);
+        }
+    }
+    return total;
+}
+
+// The same search as match_blocks_kernel, but each thread block first copies the
+// pixels it needs into shared memory.
+__global__ void match_blocks_shared_kernel(const std::uint8_t* previous,
+                                           const std::uint8_t* current, int width, int height,
+                                           const std::uint16_t* positions, std::uint32_t* results) {
+    // one copy of each for the whole thread block
+    __shared__ std::uint32_t best;
+    __shared__ std::uint8_t block[kBlockSize * kBlockSize];
+    __shared__ std::uint8_t search[kSearchSize * kSearchSize];
+
+    if (threadIdx.x == 0) {
+        best = 0xFFFFFFFF;
+    }
+
+    // the pixel corner of this thread block's image block
+    int blocks_x = width / kBlockSize;
+    int block_x = (blockIdx.x % blocks_x) * kBlockSize;
+    int block_y = (blockIdx.x / blocks_x) * kBlockSize;
+
+    // the frame pixel that goes in search[0]; can be outside the frame
+    int search_left = block_x - kMotionMax;
+    int search_top = block_y - kMotionMax;
+
+    // copy the current block, one pixel per thread
+    static_assert(kThreadsPerBlock == kBlockSize * kBlockSize);
+    int t = threadIdx.x;
+    int block_col = t % kBlockSize;
+    int block_row = t / kBlockSize;
+    block[t] = current[(block_y + block_row) * width + (block_x + block_col)];
+
+    // copy the search area, every 256th pixel per thread
+    for (int i = t; i < kSearchSize * kSearchSize; i += blockDim.x) {
+        int frame_x = search_left + i % kSearchSize;
+        int frame_y = search_top + i / kSearchSize;
+
+        // no motion tested below uses a pixel outside the frame
+        if (frame_x < 0 || frame_x >= width || frame_y < 0 || frame_y >= height) {
+            continue;
+        }
+        search[i] = previous[frame_y * width + frame_x];
+    }
+
+    // a thread's motions use pixels that other threads copied
+    __syncthreads();
+
+    // this thread's best so far, not shared
+    std::uint32_t mine = 0xFFFFFFFF;
+
+    for (int k = 0; k < 4; k++) {
+        int m = threadIdx.x + blockDim.x * k;
+
+        int dx = kMotionMin + m % kMotionsPerRow;
+        int dy = kMotionMin + m / kMotionsPerRow;
+
+        int previous_x = block_x - dx;
+        int previous_y = block_y - dy;
+
+        if ((previous_x < 0 || previous_x + kBlockSize > width) ||
+            (previous_y < 0 || previous_y + kBlockSize > height)) {
+            continue;
+        }
+
+        // where the match starts inside the search area
+        int match_col = previous_x - search_left;
+        int match_row = previous_y - search_top;
+
+        std::uint32_t score = shared_block_score(block, search, match_col, match_row);
+
+        std::uint32_t packed = (score << 16) | positions[m];
+        if (packed < mine) {
+            mine = packed;
+        }
+    }
+
+    atomicMin(&best, mine);
+
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        results[blockIdx.x] = best;
+    }
+}
+
 // Lists the motion numbers in tie-rule order: shortest motion first, then
 // smallest dy, then smallest dx.
 std::vector<int> motions_in_tie_order() {
@@ -132,8 +234,9 @@ void check(cudaError_t error, const char* step) {
     }
 }
 
-// Does the work for both public versions. Times each step if timings is not null.
-MotionField run_block_matching(const Frame& previous, const Frame& current, CudaTimings* timings) {
+// Does the work for both public functions. Times each step if timings is not null.
+MotionField run_block_matching(const Frame& previous, const Frame& current, CudaVersion version,
+                               CudaTimings* timings) {
     auto step_start = std::chrono::steady_clock::now();
     const auto end_step = [&](double CudaTimings::* step) {
         if (timings == nullptr) {
@@ -184,8 +287,13 @@ MotionField run_block_matching(const Frame& previous, const Frame& current, Cuda
     end_step(&CudaTimings::copy_in_ms);
 
     // one thread block per image block
-    match_blocks_kernel<<<block_count, kThreadsPerBlock>>>(
-        gpu_previous, gpu_current, current.width, current.height, gpu_positions, gpu_results);
+    if (version == CudaVersion::kSharedMemory) {
+        match_blocks_shared_kernel<<<block_count, kThreadsPerBlock>>>(
+            gpu_previous, gpu_current, current.width, current.height, gpu_positions, gpu_results);
+    } else {
+        match_blocks_kernel<<<block_count, kThreadsPerBlock>>>(
+            gpu_previous, gpu_current, current.width, current.height, gpu_positions, gpu_results);
+    }
     check(cudaGetLastError(), "start the kernel");
     end_step(&CudaTimings::kernel_ms);
 
@@ -218,13 +326,13 @@ MotionField run_block_matching(const Frame& previous, const Frame& current, Cuda
     return field;
 }
 
-MotionField match_blocks_cuda(const Frame& previous, const Frame& current) {
-    return run_block_matching(previous, current, nullptr);
+MotionField match_blocks_cuda(const Frame& previous, const Frame& current, CudaVersion version) {
+    return run_block_matching(previous, current, version, nullptr);
 }
 
 MotionField match_blocks_cuda_timed(const Frame& previous, const Frame& current,
-                                    CudaTimings& timings) {
-    return run_block_matching(previous, current, &timings);
+                                    CudaTimings& timings, CudaVersion version) {
+    return run_block_matching(previous, current, version, &timings);
 }
 
 }  // namespace mfs

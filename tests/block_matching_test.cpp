@@ -161,7 +161,17 @@ void expect_same(const MotionField& expected, const MotionField& actual) {
     }
 }
 
-TEST(BlockMatchingCuda, MatchesTheCpuVersion) {
+// Every test below runs once for each CUDA version.
+class BlockMatchingCuda : public ::testing::TestWithParam<CudaVersion> {};
+
+INSTANTIATE_TEST_SUITE_P(Versions, BlockMatchingCuda,
+                         ::testing::Values(CudaVersion::kGlobalMemory, CudaVersion::kSharedMemory),
+                         [](const auto& info) {
+                             return info.param == CudaVersion::kSharedMemory ? "SharedMemory"
+                                                                             : "GlobalMemory";
+                         });
+
+TEST_P(BlockMatchingCuda, MatchesTheCpuVersion) {
     const Frame noise = make_noise(kWidth, kHeight, 1);
     const Frame flat(kWidth, kHeight, 128);
     const std::vector<std::pair<Frame, Frame>> cases = {
@@ -175,27 +185,29 @@ TEST(BlockMatchingCuda, MatchesTheCpuVersion) {
     for (std::size_t i = 0; i < cases.size(); ++i) {
         SCOPED_TRACE(::testing::Message() << "case " << i);
         const auto& [previous, current] = cases[i];
-        expect_same(match_blocks_cpu(previous, current), match_blocks_cuda(previous, current));
+        expect_same(match_blocks_cpu(previous, current),
+                    match_blocks_cuda(previous, current, GetParam()));
     }
 }
 
-TEST(BlockMatchingCuda, TimedVersionGivesTheSameAnswer) {
+TEST_P(BlockMatchingCuda, TimedVersionGivesTheSameAnswer) {
     const Frame previous = make_noise(kWidth, kHeight, 1);
     const Frame current = shift(previous, 5, 3, 2);
     CudaTimings timings;
-    expect_same(match_blocks_cuda(previous, current),
-                match_blocks_cuda_timed(previous, current, timings));
+    expect_same(match_blocks_cuda(previous, current, GetParam()),
+                match_blocks_cuda_timed(previous, current, timings, GetParam()));
     EXPECT_GT(timings.kernel_ms, 0);
     EXPECT_GT(timings.copy_in_ms, 0);
 }
 
-TEST(BlockMatchingCuda, RepeatedRunsAreIdentical) {
+TEST_P(BlockMatchingCuda, RepeatedRunsAreIdentical) {
     const Frame previous = make_noise(kWidth, kHeight, 1);
     const Frame current = make_noise(kWidth, kHeight, 3);
-    const MotionField first = match_blocks_cuda(previous, current);
+    const MotionField first = match_blocks_cuda(previous, current, GetParam());
     for (int run = 0; run < 100; ++run) {
         SCOPED_TRACE(::testing::Message() << "run " << run);
-        ASSERT_NO_FATAL_FAILURE(expect_same(first, match_blocks_cuda(previous, current)));
+        ASSERT_NO_FATAL_FAILURE(
+            expect_same(first, match_blocks_cuda(previous, current, GetParam())));
     }
 }
 

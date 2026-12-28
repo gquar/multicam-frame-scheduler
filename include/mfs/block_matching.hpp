@@ -39,9 +39,17 @@ struct MotionField {
 // Both versions must return identical results.
 MotionField match_blocks_cpu(const Frame& previous, const Frame& current);
 
+// Where the CUDA kernel reads pixels from while it searches. The results are the
+// same; only the speed differs.
+enum class CudaVersion {
+    kGlobalMemory,  // straight from the GPU's main memory
+    kSharedMemory,  // from a copy that each thread block makes in shared memory
+};
+
 // Available only when built with MFS_ENABLE_CUDA. Copies both frames to the GPU
 // and the result back on every call.
-MotionField match_blocks_cuda(const Frame& previous, const Frame& current);
+MotionField match_blocks_cuda(const Frame& previous, const Frame& current,
+                              CudaVersion version = CudaVersion::kGlobalMemory);
 
 // Where the time in one CUDA call went, in milliseconds.
 struct CudaTimings {
@@ -57,6 +65,7 @@ struct CudaTimings {
 // Same result as match_blocks_cuda. Waits for the GPU after every step so that
 // each one can be timed, which can make the whole call slightly slower.
 MotionField match_blocks_cuda_timed(const Frame& previous, const Frame& current,
-                                    CudaTimings& timings);
+                                    CudaTimings& timings,
+                                    CudaVersion version = CudaVersion::kGlobalMemory);
 
 }  // namespace mfs

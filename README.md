@@ -16,9 +16,9 @@ A vehicle's cameras can produce more frames than its GPU can analyze. If every f
 
 | Part | State |
 |---|---|
-| Test images and block-matching tests | All pass, including the CUDA tests on an A100 |
+| Test images and block-matching tests | All pass on the CPU; the first CUDA version also passes on an A100 |
 | Block matching on the CPU (reference) | Working |
-| Block matching in CUDA | First version working and timed; not yet optimized |
+| Block matching in CUDA | First version working and timed; a shared-memory version is written but not yet measured |
 | Scheduling policies | Compared in a [simulator](simulator/simulation.py) with made-up GPU times; not yet connected to a GPU |
 | Detection model, camera networking | Planned |
 

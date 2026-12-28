@@ -16,11 +16,17 @@
 
 namespace {
 
-using Matcher = mfs::MotionField (*)(const mfs::Frame&, const mfs::Frame&);
+// The frame pair that every version is timed on.
+struct FramePair {
+    mfs::Frame previous = mfs::testing::make_noise(1280, 720, 1);
+    mfs::Frame current = mfs::testing::shift(previous, 5, 3, 2);
+};
 
-double time_once_ms(Matcher matcher, const mfs::Frame& previous, const mfs::Frame& current) {
+// Runs match() once and returns how long it took.
+template <typename Match>
+double time_once_ms(Match match) {
     const auto start = std::chrono::steady_clock::now();
-    const mfs::MotionField field = matcher(previous, current);
+    const mfs::MotionField field = match();
     const auto stop = std::chrono::steady_clock::now();
     if (field.vectors.empty()) {
         std::fprintf(stderr, "warning: empty result\n");
@@ -28,47 +34,79 @@ double time_once_ms(Matcher matcher, const mfs::Frame& previous, const mfs::Fram
     return std::chrono::duration<double, std::milli>(stop - start).count();
 }
 
-void report(const char* name, Matcher matcher, int warmups, int runs) {
-    const mfs::Frame previous = mfs::testing::make_noise(1280, 720, 1);
-    const mfs::Frame current = mfs::testing::shift(previous, 5, 3, 2);
-
-    for (int i = 0; i < warmups; ++i) {
-        time_once_ms(matcher, previous, current);
-    }
-    std::vector<double> times;
-    for (int i = 0; i < runs; ++i) {
-        times.push_back(time_once_ms(matcher, previous, current));
-    }
+void print_times(const char* name, std::vector<double> times) {
     std::sort(times.begin(), times.end());
     const std::size_t last = times.size() - 1;
-    std::printf("%-6s runs=%d  median=%.3f ms  p95=%.3f ms  max=%.3f ms\n", name, runs,
+    std::printf("%-11s runs=%zu  median=%.3f ms  p95=%.3f ms  max=%.3f ms\n", name, times.size(),
                 times[last / 2], times[last * 95 / 100], times[last]);
 }
 
+void report_cpu(const FramePair& frames, int warmups, int runs) {
+    std::vector<double> times;
+    for (int i = 0; i < warmups + runs; ++i) {
+        const double ms =
+            time_once_ms([&] { return mfs::match_blocks_cpu(frames.previous, frames.current); });
+        if (i >= warmups) {
+            times.push_back(ms);
+        }
+    }
+    print_times("cpu", times);
+}
+
 #if defined(MFS_ENABLE_CUDA)
-double median(std::vector<double> values) {
+struct CudaRuns {
+    const char* name;
+    mfs::CudaVersion version;
+    std::vector<double> whole_calls;
+    std::vector<mfs::CudaTimings> steps;
+};
+
+double median_step(const std::vector<mfs::CudaTimings>& timings, double mfs::CudaTimings::* step) {
+    std::vector<double> values;
+    for (const mfs::CudaTimings& timing : timings) {
+        values.push_back(timing.*step);
+    }
     std::sort(values.begin(), values.end());
     return values[(values.size() - 1) / 2];
 }
 
-void report_steps(int warmups, int runs) {
-    const mfs::Frame previous = mfs::testing::make_noise(1280, 720, 1);
-    const mfs::Frame current = mfs::testing::shift(previous, 5, 3, 2);
-
-    std::vector<mfs::CudaTimings> timings(warmups + runs);
-    for (mfs::CudaTimings& timing : timings) {
-        mfs::match_blocks_cuda_timed(previous, current, timing);
+// Alternates between the versions, so that a change in the GPU's clock speed
+// affects both of them.
+void report_cuda(const FramePair& frames, int warmups, int runs) {
+    CudaRuns versions[] = {
+        {"cuda global", mfs::CudaVersion::kGlobalMemory, {}, {}},
+        {"cuda shared", mfs::CudaVersion::kSharedMemory, {}, {}},
+    };
+    for (int i = 0; i < warmups + runs; ++i) {
+        for (CudaRuns& each : versions) {
+            const double ms = time_once_ms([&] {
+                return mfs::match_blocks_cuda(frames.previous, frames.current, each.version);
+            });
+            if (i >= warmups) {
+                each.whole_calls.push_back(ms);
+            }
+        }
     }
-    timings.erase(timings.begin(), timings.begin() + warmups);
+    for (int i = 0; i < warmups + runs; ++i) {
+        for (CudaRuns& each : versions) {
+            mfs::CudaTimings timings;
+            mfs::match_blocks_cuda_timed(frames.previous, frames.current, timings, each.version);
+            if (i >= warmups) {
+                each.steps.push_back(timings);
+            }
+        }
+    }
+
+    for (const CudaRuns& each : versions) {
+        print_times(each.name, each.whole_calls);
+    }
 
     const auto print_step = [&](const char* name, double mfs::CudaTimings::* step) {
-        std::vector<double> values;
-        for (const mfs::CudaTimings& timing : timings) {
-            values.push_back(timing.*step);
-        }
-        std::printf("  %-10s median=%.3f ms\n", name, median(values));
+        std::printf("  %-9s %8.3f %8.3f\n", name, median_step(versions[0].steps, step),
+                    median_step(versions[1].steps, step));
     };
-    std::printf("cuda steps, runs=%d\n", runs);
+    std::printf("cuda step medians in ms, runs=%d\n", runs);
+    std::printf("  %-9s %8s %8s\n", "", "global", "shared");
     print_step("prepare", &mfs::CudaTimings::prepare_ms);
     print_step("reserve", &mfs::CudaTimings::reserve_ms);
     print_step("copy in", &mfs::CudaTimings::copy_in_ms);
@@ -83,10 +121,10 @@ void report_steps(int warmups, int runs) {
 
 int main() {
     try {
-        report("cpu", mfs::match_blocks_cpu, 1, 5);
+        const FramePair frames;
+        report_cpu(frames, 1, 5);
 #if defined(MFS_ENABLE_CUDA)
-        report("cuda", mfs::match_blocks_cuda, 5, 50);
-        report_steps(5, 50);
+        report_cuda(frames, 5, 50);
 #endif
     } catch (const std::exception& error) {
         std::fprintf(stderr, "benchmark stopped: %s\n", error.what());
