@@ -32,8 +32,8 @@ Medians from round 3. The GPU is made to finish each step before the next one st
 
 The other steps now take longer than the kernel. Reusing GPU memory, and keeping the previous frame on the GPU, should reduce them.
 
-## Likely explanation, not yet confirmed
-Changing where pixels are read from [made little difference](2026-12-27-shared-memory.md), while doing a quarter of the comparison steps made the kernel four times faster. This suggests that the work per comparison was the limit, not main memory. Profiling is needed to confirm it.
+## Explanation
+Changing where pixels are read from [made little difference](2026-12-27-shared-memory.md), while doing a quarter of the comparison steps made the kernel four times faster. [Profiling](2026-12-28-kernel-profile.md) confirmed that the number of read instructions was the limit, not main memory.
 
 ## Limits
 - One image size, one kind of image and one type of GPU.

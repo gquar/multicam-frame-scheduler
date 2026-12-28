@@ -27,8 +27,8 @@ Medians from round 3. The GPU is made to finish each step before the next one st
 | Release GPU memory | 0.074 ms | 0.074 ms |
 | Unpack on the CPU | 0.030 ms | 0.030 ms |
 
-## Likely explanation, not yet confirmed
-The global version requests each pixel about 213 times, but the caches probably serve most of those requests. Both versions do the same number of comparisons, so the number of instructions may be what limits them. Profiling is needed to confirm this.
+## Explanation
+The global version requests each pixel about 213 times, but the L1 cache serves 99.6% of its reads. Both versions run about the same number of instructions, and [profiling](2026-12-28-kernel-profile.md) showed that this is what limits them.
 
 ## Limits
 - One image size, one kind of image and one type of GPU.
