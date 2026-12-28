@@ -1,5 +1,7 @@
 import math
 
+import compare
+import pytest
 from policies import NewestFrameFirst, SimpleQueue, UrgentFirst
 from scheduler import Situation
 from simulation import Camera, simulate, varying_gpu_ms
@@ -169,3 +171,51 @@ def test_a_reserve_protects_limits_better_than_planning_for_slower_frames():
     assert typical > 2 * slower
     assert slower > 5 * reserve
     assert front > 1.5 * front_without_urgency
+
+
+def test_motion_is_estimated_for_every_frame_worked_out_by_hand():
+    # Frames arrive every 10 ms. Motion takes 1 ms per frame and detection 25 ms.
+    # Turn 1 starts at 0 with 1 frame and ends at 26. By then the frames from 10
+    # and 20 have arrived, so turn 2 takes 2 + 25 ms and ends at 53.
+    report = simulate(
+        [Camera(10)], NewestFrameFirst([100]), gpu_ms=25, duration_ms=60, motion_ms=1
+    )
+    assert [(r.started_ms, r.finished_ms) for r in report.results] == [(0, 26), (26, 53)]
+    assert report.skipped > 0
+
+
+def test_urgency_can_change_during_a_run():
+    # The signal moves from left to right halfway through.
+    def situations_at(now_ms):
+        on_left = now_ms < 5000
+        return [Situation(signal_on=on_left), Situation(signal_on=not on_left)]
+
+    cameras = [Camera(PERIOD_MS), Camera(PERIOD_MS, offset_ms=PERIOD_MS / 2)]
+    policy = UrgentFirst([500.0] * 2, situations_at, planned_gpu_ms=30)
+    report = simulate(cameras, policy, gpu_ms=30, duration_ms=10_000)
+
+    def rates(start_ms, end_ms):
+        return [report.results_per_second(camera, start_ms, end_ms) for camera in range(2)]
+
+    left, right = rates(0, 5000)
+    assert left > 3 * right
+    left, right = rates(5000, 10_000)
+    assert right > 3 * left
+
+
+def test_results_per_second_counts_only_its_own_part_of_the_run():
+    # Results at 5, 15, 25 and 35 ms.
+    report = simulate([Camera(10)], NewestFrameFirst([100]), gpu_ms=5, duration_ms=39)
+    assert report.results_per_second(0, start_ms=5, end_ms=25) == pytest.approx(100)
+
+
+def test_the_comparison_runs_every_policy_on_the_same_frames(capsys, monkeypatch):
+    monkeypatch.setattr("sys.argv", ["compare.py", "--seconds", "6"])
+    compare.main()
+    printed = capsys.readouterr().out
+    reports = compare.run_trip(seconds=6, seed=1)
+    assert len(reports) == 3
+    assert len({report.produced for report in reports.values()}) == 1
+    for name, report in reports.items():
+        assert name in printed
+        assert len(report.results) + report.skipped + report.unfinished == report.produced

@@ -60,6 +60,13 @@ class Report:
     def longest_gap_ms(self, camera: int) -> float:
         return max(self.gaps_ms(camera))
 
+    def results_per_second(self, camera: int, start_ms: float, end_ms: float) -> float:
+        """How often this camera got a result during part of the run."""
+        count = sum(
+            r.frame.camera == camera and start_ms <= r.finished_ms < end_ms for r in self.results
+        )
+        return count / (end_ms - start_ms) * 1000
+
     def missed_limits(self, camera: int, limit_ms: float) -> int:
         """How many times this camera went longer than its limit."""
         rounding = 1e-6  # so that a result exactly on time is not a miss
@@ -81,17 +88,23 @@ def simulate(
     policy: SimpleQueue | NewestFrameFirst,
     gpu_ms: float | Callable[[], float],
     duration_ms: float,
+    motion_ms: float = 0.0,
 ) -> Report:
     """Run the cameras through one policy for duration_ms of simulated time.
 
     gpu_ms is the time to process a frame, or a function that returns the time
     for the next one.
+
+    motion_ms is the time to estimate motion in one frame. Every frame needs it,
+    even one that is skipped later. The GPU does it for all the frames that have
+    arrived since its last turn, just before it processes the chosen frame.
     """
     frames_made = [0] * len(cameras)
     results: list[Result] = []
     processing: Frame | None = None  # None means the GPU is free
     started_ms = 0.0
     finishes_ms = 0.0
+    need_motion = 0  # frames that arrived since the GPU last started
 
     def next_capture_ms(index: int) -> float:
         camera = cameras[index]
@@ -115,12 +128,15 @@ def simulate(
             if next_capture_ms(index) <= now:
                 policy.add_frame(Frame(camera=index, captured_ms=now))
                 frames_made[index] += 1
+                need_motion += 1
 
         if processing is None:
             processing = policy.next_frame(now)
             if processing is not None:
                 started_ms = now
-                finishes_ms = now + (gpu_ms() if callable(gpu_ms) else gpu_ms)
+                detect_ms = gpu_ms() if callable(gpu_ms) else gpu_ms
+                finishes_ms = now + need_motion * motion_ms + detect_ms
+                need_motion = 0
 
     return Report(
         results=results,

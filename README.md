@@ -37,6 +37,7 @@ The scheduling simulator needs only Python 3.10 or newer and pytest:
 ```bash
 python3 -m venv .venv && .venv/bin/pip install pytest
 .venv/bin/pytest simulator
+.venv/bin/python simulator/compare.py    # compares the scheduling policies on one trip
 ```
 
 The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatch](scripts/adroit/gpu_test.sbatch) shows how to build and test it on a Slurm cluster, and [gpu_bench.sbatch](scripts/adroit/gpu_bench.sbatch) times it.

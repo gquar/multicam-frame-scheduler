@@ -9,6 +9,7 @@ Each policy has the same three methods, so the simulator can run any of them:
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
 
 from scheduler import (
     CameraState,
@@ -76,22 +77,27 @@ class UrgentFirst(NewestFrameFirst):
     When checking for spare time, it assumes that each frame takes planned_gpu_ms
     and that one of them takes reserve_ms longer. Higher values protect the limits
     better but leave less spare time.
+
+    situations has one entry per camera, or is a function that returns them for a
+    given time, for drives where the situation changes.
     """
 
     def __init__(
         self,
         limits_ms: list[float],
-        situations: list[Situation],
+        situations: list[Situation] | Callable[[float], list[Situation]],
         planned_gpu_ms: float,
         reserve_ms: float = 0.0,
     ) -> None:
         super().__init__(limits_ms)
-        for camera, situation in zip(self._cameras, situations, strict=True):
-            camera.situation = situation
+        self._situations = situations
         self._planned_gpu_ms = planned_gpu_ms
         self._reserve_ms = reserve_ms
 
     def _choose(self, now_ms: float) -> int | None:
+        situations = self._situations(now_ms) if callable(self._situations) else self._situations
+        for camera, situation in zip(self._cameras, situations, strict=True):
+            camera.situation = situation
         return choose_camera_with_urgency(
             self._cameras, now_ms, self._planned_gpu_ms, self._reserve_ms
         )
