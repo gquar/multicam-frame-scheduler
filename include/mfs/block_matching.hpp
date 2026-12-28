@@ -50,7 +50,7 @@ enum class CudaVersion {
 // Available only when built with MFS_ENABLE_CUDA. Copies both frames to the GPU
 // and the result back on every call.
 MotionField match_blocks_cuda(const Frame& previous, const Frame& current,
-                              CudaVersion version = CudaVersion::kGlobalMemory);
+                              CudaVersion version = CudaVersion::kPackedPixels);
 
 // Where the time in one CUDA call went, in milliseconds.
 struct CudaTimings {
@@ -67,6 +67,6 @@ struct CudaTimings {
 // each one can be timed, which can make the whole call slightly slower.
 MotionField match_blocks_cuda_timed(const Frame& previous, const Frame& current,
                                     CudaTimings& timings,
-                                    CudaVersion version = CudaVersion::kGlobalMemory);
+                                    CudaVersion version = CudaVersion::kPackedPixels);
 
 }  // namespace mfs

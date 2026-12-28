@@ -2,7 +2,7 @@
 
 A motion-aware CUDA scheduler for running real-time vision on many cameras with one GPU.
 
-**Status: early development.** Motion estimation works on the CPU and in CUDA, with identical results in tests on an NVIDIA A100. The first CUDA version takes 1.43 ms per 1280x720 frame on a slice of an A100, including data copies ([details](results/2026-12-27-first-cuda-version.md)).
+**Status: early development.** Motion estimation works on the CPU and in CUDA, with identical results in tests on an NVIDIA A100. The fastest CUDA version takes 0.65 ms per 1280x720 frame on a slice of an A100, including data copies ([details](results/2026-12-28-four-pixels-at-a-time.md)).
 
 ## The problem
 
@@ -18,7 +18,7 @@ A vehicle's cameras can produce more frames than its GPU can analyze. If every f
 |---|---|
 | Test images and block-matching tests | All pass, including the CUDA tests on an A100 |
 | Block matching on the CPU (reference) | Working |
-| Block matching in CUDA | Two versions working and timed; [shared memory made little difference](results/2026-12-27-shared-memory.md). A third, comparing four pixels at a time, is written but not yet measured |
+| Block matching in CUDA | Three versions working and timed; [comparing four pixels at a time](results/2026-12-28-four-pixels-at-a-time.md) made the kernel 4 times faster |
 | Scheduling policies | Three policies compared in a [simulator](simulator/simulation.py) with made-up GPU times; not yet connected to a GPU |
 | Detection model, camera networking | Planned |
 
