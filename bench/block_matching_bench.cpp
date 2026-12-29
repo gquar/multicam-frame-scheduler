@@ -78,6 +78,19 @@ void report_cuda(const FramePair& frames, int warmups, int runs) {
         {"cuda shared", mfs::CudaVersion::kSharedMemory, {}, {}},
         {"cuda packed", mfs::CudaVersion::kPackedPixels, {}, {}},
     };
+
+    // The packed kernel again, but keeping its memory and the previous frame on the
+    // GPU. The two frames take turns, so every call compares the same pair.
+    CudaRuns reused = {"cuda reused", mfs::CudaVersion::kPackedPixels, {}, {}};
+    mfs::CudaMotionEstimator estimator(frames.current.width, frames.current.height, reused.version);
+    estimator.add_frame(frames.previous);
+    bool current_is_next = true;
+    const auto next_frame = [&]() -> const mfs::Frame& {
+        const mfs::Frame& frame = current_is_next ? frames.current : frames.previous;
+        current_is_next = !current_is_next;
+        return frame;
+    };
+
     for (int i = 0; i < warmups + runs; ++i) {
         for (CudaRuns& each : versions) {
             const double ms = time_once_ms([&] {
@@ -86,6 +99,11 @@ void report_cuda(const FramePair& frames, int warmups, int runs) {
             if (i >= warmups) {
                 each.whole_calls.push_back(ms);
             }
+        }
+        const mfs::Frame& frame = next_frame();
+        const double ms = time_once_ms([&] { return estimator.add_frame(frame).value(); });
+        if (i >= warmups) {
+            reused.whole_calls.push_back(ms);
         }
     }
     for (int i = 0; i < warmups + runs; ++i) {
@@ -96,18 +114,25 @@ void report_cuda(const FramePair& frames, int warmups, int runs) {
                 each.steps.push_back(timings);
             }
         }
+        mfs::CudaTimings timings;
+        estimator.add_frame_timed(next_frame(), timings);
+        if (i >= warmups) {
+            reused.steps.push_back(timings);
+        }
     }
 
     for (const CudaRuns& each : versions) {
         print_times(each.name, each.whole_calls);
     }
+    print_times(reused.name, reused.whole_calls);
 
     const auto print_step = [&](const char* name, double mfs::CudaTimings::* step) {
-        std::printf("  %-9s %8.3f %8.3f %8.3f\n", name, median_step(versions[0].steps, step),
-                    median_step(versions[1].steps, step), median_step(versions[2].steps, step));
+        std::printf("  %-9s %8.3f %8.3f %8.3f %8.3f\n", name, median_step(versions[0].steps, step),
+                    median_step(versions[1].steps, step), median_step(versions[2].steps, step),
+                    median_step(reused.steps, step));
     };
     std::printf("cuda step medians in ms, runs=%d\n", runs);
-    std::printf("  %-9s %8s %8s %8s\n", "", "global", "shared", "packed");
+    std::printf("  %-9s %8s %8s %8s %8s\n", "", "global", "shared", "packed", "reused");
     print_step("prepare", &mfs::CudaTimings::prepare_ms);
     print_step("reserve", &mfs::CudaTimings::reserve_ms);
     print_step("copy in", &mfs::CudaTimings::copy_in_ms);

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <vector>
 
 #include "mfs/frame.hpp"
@@ -68,5 +70,36 @@ struct CudaTimings {
 MotionField match_blocks_cuda_timed(const Frame& previous, const Frame& current,
                                     CudaTimings& timings,
                                     CudaVersion version = CudaVersion::kPackedPixels);
+
+// Matches each frame of one camera against the frame before it. Use one object per
+// camera, from one thread at a time.
+//
+// Gives the same results as match_blocks_cuda with less work per frame: GPU memory
+// is reserved once, and the previous frame is already on the GPU, so only the new
+// one is copied. The memory is freed when the object is destroyed.
+class CudaMotionEstimator {
+public:
+    // Throws std::invalid_argument if the size breaks the rules above.
+    CudaMotionEstimator(int width, int height, CudaVersion version = CudaVersion::kPackedPixels);
+    ~CudaMotionEstimator();
+
+    // Can be moved but not copied, so exactly one object owns the GPU memory.
+    CudaMotionEstimator(CudaMotionEstimator&& other) noexcept;
+    CudaMotionEstimator& operator=(CudaMotionEstimator&& other) noexcept;
+
+    // Returns the motion since the last frame, or nothing for the first frame.
+    //
+    // If this throws, the frame is not kept: the next one is compared with the last
+    // frame that succeeded. Throws std::invalid_argument for a frame of another size.
+    std::optional<MotionField> add_frame(const Frame& frame);
+
+    // Same result as add_frame, timed like match_blocks_cuda_timed. Reserving and
+    // freeing memory stay at 0, since they don't happen per frame.
+    std::optional<MotionField> add_frame_timed(const Frame& frame, CudaTimings& timings);
+
+private:
+    class State;  // defined in the CUDA file, so this header needs no CUDA types
+    std::unique_ptr<State> state_;
+};
 
 }  // namespace mfs

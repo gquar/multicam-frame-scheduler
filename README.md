@@ -47,6 +47,7 @@ The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatc
 - [Why block matching instead of change detection](docs/decisions/0001-block-matching.md)
 - [How threads agree on the best match](docs/decisions/0002-atomic-minimum.md)
 - [How the scheduler chooses frames](docs/decisions/0003-scheduler-rules.md)
+- [Reusing GPU memory between frames](docs/decisions/0004-reuse-gpu-memory.md)
 
 ## License
 

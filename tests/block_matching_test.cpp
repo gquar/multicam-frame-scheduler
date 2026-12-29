@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -217,6 +218,74 @@ TEST_P(BlockMatchingCuda, RepeatedRunsAreIdentical) {
         ASSERT_NO_FATAL_FAILURE(
             expect_same(first, match_blocks_cuda(previous, current, GetParam())));
     }
+}
+
+// Feeds a camera several frames and checks each answer against the CPU version.
+TEST_P(BlockMatchingCuda, EstimatorMatchesTheCpuVersionOnEveryFrame) {
+    std::vector<Frame> frames = {make_noise(kWidth, kHeight, 1)};
+    frames.push_back(shift(frames.back(), 5, 3, 2));
+    frames.push_back(shift(frames.back(), -7, 2, 3));
+    frames.push_back(frames.back());
+    frames.push_back(make_noise(kWidth, kHeight, 4));
+
+    CudaMotionEstimator estimator(kWidth, kHeight, GetParam());
+    EXPECT_FALSE(estimator.add_frame(frames[0]).has_value());
+    for (std::size_t i = 1; i < frames.size(); ++i) {
+        SCOPED_TRACE(::testing::Message() << "frame " << i);
+        const std::optional<MotionField> field = estimator.add_frame(frames[i]);
+        ASSERT_TRUE(field.has_value());
+        expect_same(match_blocks_cpu(frames[i - 1], frames[i]), *field);
+    }
+}
+
+TEST_P(BlockMatchingCuda, EstimatorsKeepTheirCamerasApart) {
+    const std::vector<Frame> before = {make_noise(kWidth, kHeight, 1),
+                                       make_noise(kWidth, kHeight, 2)};
+    const std::vector<Frame> after = {shift(before[0], 4, 0, 3), shift(before[1], 0, -6, 4)};
+
+    std::vector<CudaMotionEstimator> cameras;
+    for (std::size_t i = 0; i < before.size(); ++i) {
+        // growing the vector also moves the earlier estimators
+        cameras.emplace_back(kWidth, kHeight, GetParam());
+        cameras[i].add_frame(before[i]);
+    }
+    for (std::size_t i = 0; i < cameras.size(); ++i) {
+        SCOPED_TRACE(::testing::Message() << "camera " << i);
+        const std::optional<MotionField> field = cameras[i].add_frame(after[i]);
+        ASSERT_TRUE(field.has_value());
+        expect_same(match_blocks_cpu(before[i], after[i]), *field);
+    }
+}
+
+TEST_P(BlockMatchingCuda, EstimatorIgnoresARejectedFrame) {
+    EXPECT_THROW(CudaMotionEstimator(0, 0, GetParam()), std::invalid_argument);
+    EXPECT_THROW(CudaMotionEstimator(40, 32, GetParam()), std::invalid_argument);
+
+    const Frame previous = make_noise(kWidth, kHeight, 1);
+    const Frame current = shift(previous, 5, 3, 2);
+    CudaMotionEstimator estimator(kWidth, kHeight, GetParam());
+    estimator.add_frame(previous);
+    EXPECT_THROW(estimator.add_frame(Frame(32, 32)), std::invalid_argument);
+
+    const std::optional<MotionField> field = estimator.add_frame(current);
+    ASSERT_TRUE(field.has_value());
+    expect_same(match_blocks_cpu(previous, current), *field);
+}
+
+TEST_P(BlockMatchingCuda, TimedEstimatorGivesTheSameAnswer) {
+    const Frame previous = make_noise(kWidth, kHeight, 1);
+    const Frame current = shift(previous, 5, 3, 2);
+    CudaMotionEstimator estimator(kWidth, kHeight, GetParam());
+    estimator.add_frame(previous);
+
+    CudaTimings timings;
+    const std::optional<MotionField> field = estimator.add_frame_timed(current, timings);
+    ASSERT_TRUE(field.has_value());
+    expect_same(match_blocks_cpu(previous, current), *field);
+    EXPECT_GT(timings.kernel_ms, 0);
+    EXPECT_GT(timings.copy_in_ms, 0);
+    EXPECT_EQ(timings.reserve_ms, 0);
+    EXPECT_EQ(timings.release_ms, 0);
 }
 
 #endif  // MFS_ENABLE_CUDA

@@ -2,9 +2,12 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../validate.hpp"
@@ -349,105 +352,194 @@ void check(cudaError_t error, const char* step) {
     }
 }
 
-// Does the work for both public functions. Times each step if timings is not null.
-MotionField run_block_matching(const Frame& previous, const Frame& current, CudaVersion version,
-                               CudaTimings* timings) {
-    auto step_start = std::chrono::steady_clock::now();
-    const auto end_step = [&](double CudaTimings::* step) {
-        if (timings == nullptr) {
+// Times each step of a call, or does nothing if timings is null.
+class StepTimer {
+public:
+    explicit StepTimer(CudaTimings* timings) : timings_(timings) {
+        if (timings_ != nullptr) {
+            *timings_ = {};
+        }
+    }
+
+    // Adds the time since the last call to `step`.
+    void end_step(double CudaTimings::* step) {
+        if (timings_ == nullptr) {
             return;
         }
         // GPU work can still be running after the call that started it returns
         check(cudaDeviceSynchronize(), "wait for the GPU");
         const auto now = std::chrono::steady_clock::now();
-        timings->*step = std::chrono::duration<double, std::milli>(now - step_start).count();
-        step_start = now;
-    };
+        timings_->*step += std::chrono::duration<double, std::milli>(now - start_).count();
+        start_ = now;
+    }
 
+private:
+    CudaTimings* timings_;
+    std::chrono::steady_clock::time_point start_ = std::chrono::steady_clock::now();
+};
+
+// An array in GPU memory that is freed when this object is destroyed, including
+// when an exception is thrown.
+template <typename T>
+class GpuArray {
+public:
+    GpuArray() = default;
+    GpuArray(const GpuArray&) = delete;
+    GpuArray& operator=(const GpuArray&) = delete;
+
+    ~GpuArray() {
+        if (data_ != nullptr) {
+            cudaFree(data_);  // a destructor must not throw, so a failure is ignored
+        }
+    }
+
+    // Call once. `step` says what the memory is for, in case this fails.
+    void reserve(std::size_t count, const char* step) {
+        check(cudaMalloc(&data_, count * sizeof(T)), step);
+    }
+
+    // Frees the memory early, so that a failure can be reported.
+    void release(const char* step) { check(cudaFree(std::exchange(data_, nullptr)), step); }
+
+    T* get() const { return data_; }
+
+    void swap(GpuArray& other) noexcept { std::swap(data_, other.data_); }
+
+private:
+    T* data_ = nullptr;
+};
+
+// Everything needed to match frames of one size: the GPU memory and the tie-rule
+// tables. Both the one-call functions and CudaMotionEstimator use it.
+class BlockMatcher {
+public:
+    BlockMatcher(int width, int height, CudaVersion version, StepTimer& timer)
+        : width_(width),
+          height_(height),
+          version_(version),
+          order_(motions_in_tie_order()),
+          results_(static_cast<std::size_t>(width / kBlockSize) * (height / kBlockSize)) {
+        const std::vector<std::uint16_t> positions = tie_positions(order_);
+        timer.end_step(&CudaTimings::prepare_ms);
+
+        const std::size_t pixels = static_cast<std::size_t>(width) * height;
+        gpu_previous_.reserve(pixels, "reserve memory for the previous frame");
+        gpu_current_.reserve(pixels, "reserve memory for the current frame");
+        gpu_positions_.reserve(positions.size(), "reserve memory for the positions table");
+        gpu_results_.reserve(results_.size(), "reserve memory for the results");
+        timer.end_step(&CudaTimings::reserve_ms);
+
+        check(cudaMemcpy(gpu_positions_.get(), positions.data(),
+                         positions.size() * sizeof(std::uint16_t), cudaMemcpyHostToDevice),
+              "copy the positions table");
+        timer.end_step(&CudaTimings::copy_in_ms);
+    }
+
+    int width() const { return width_; }
+    int height() const { return height_; }
+
+    // Copies a frame into the current slot.
+    void copy_in(const Frame& frame, StepTimer& timer) {
+        check(cudaMemcpy(gpu_current_.get(), frame.pixels.data(), frame.pixels.size(),
+                         cudaMemcpyHostToDevice),
+              "copy a frame");
+        timer.end_step(&CudaTimings::copy_in_ms);
+    }
+
+    // Makes the current frame the previous one. Only the pointers change places, so
+    // no pixels are copied. The next copy_in overwrites the older frame.
+    void keep_as_previous() noexcept { gpu_previous_.swap(gpu_current_); }
+
+    // Compares the current slot with the previous one.
+    MotionField match(StepTimer& timer) {
+        start_kernel();
+        timer.end_step(&CudaTimings::kernel_ms);
+
+        // copy the answers back; this waits for the kernel to finish
+        check(cudaMemcpy(results_.data(), gpu_results_.get(),
+                         results_.size() * sizeof(std::uint32_t), cudaMemcpyDeviceToHost),
+              "copy the results back");
+        timer.end_step(&CudaTimings::copy_out_ms);
+
+        MotionField field = unpack_results();
+        timer.end_step(&CudaTimings::unpack_ms);
+        return field;
+    }
+
+    // Frees the GPU memory now, reporting any failure. The object can't be used after.
+    void release(StepTimer& timer) {
+        gpu_previous_.release("free the previous frame");
+        gpu_current_.release("free the current frame");
+        gpu_positions_.release("free the positions table");
+        gpu_results_.release("free the results");
+        timer.end_step(&CudaTimings::release_ms);
+    }
+
+private:
+    void start_kernel() {
+        // one thread block per image block
+        const int block_count = static_cast<int>(results_.size());
+        const std::uint8_t* previous = gpu_previous_.get();
+        const std::uint8_t* current = gpu_current_.get();
+        const std::uint16_t* positions = gpu_positions_.get();
+        std::uint32_t* results = gpu_results_.get();
+        switch (version_) {
+            case CudaVersion::kGlobalMemory:
+                match_blocks_kernel<<<block_count, kThreadsPerBlock>>>(previous, current, width_,
+                                                                       height_, positions, results);
+                break;
+            case CudaVersion::kSharedMemory:
+                match_blocks_shared_kernel<<<block_count, kThreadsPerBlock>>>(
+                    previous, current, width_, height_, positions, results);
+                break;
+            case CudaVersion::kPackedPixels:
+                match_blocks_packed_kernel<<<block_count, kThreadsPerBlock>>>(
+                    previous, current, width_, height_, positions, results);
+                break;
+        }
+        check(cudaGetLastError(), "start the kernel");
+    }
+
+    MotionField unpack_results() const {
+        MotionField field;
+        field.blocks_x = width_ / kBlockSize;
+        field.blocks_y = height_ / kBlockSize;
+        for (std::uint32_t packed : results_) {
+            const std::uint32_t position = packed & 0xFFFF;
+            const int m = order_[position];
+
+            MotionVector motion;
+            motion.dx = static_cast<std::int16_t>(kMotionMin + m % kMotionsPerRow);
+            motion.dy = static_cast<std::int16_t>(kMotionMin + m / kMotionsPerRow);
+            motion.score = packed >> 16;
+            field.vectors.push_back(motion);
+        }
+        return field;
+    }
+
+    int width_;
+    int height_;
+    CudaVersion version_;
+    std::vector<int> order_;              // motion numbers in tie-rule order
+    std::vector<std::uint32_t> results_;  // packed winners, copied back from the GPU
+    GpuArray<std::uint8_t> gpu_previous_;
+    GpuArray<std::uint8_t> gpu_current_;
+    GpuArray<std::uint16_t> gpu_positions_;
+    GpuArray<std::uint32_t> gpu_results_;
+};
+
+// Does the work for both one-call functions.
+MotionField run_block_matching(const Frame& previous, const Frame& current, CudaVersion version,
+                               CudaTimings* timings) {
+    StepTimer timer(timings);
     validate_frames(previous, current);
 
-    const int blocks_x = current.width / kBlockSize;
-    const int blocks_y = current.height / kBlockSize;
-    const int block_count = blocks_x * blocks_y;
-
-    const std::vector<int> order = motions_in_tie_order();
-    const std::vector<std::uint16_t> positions = tie_positions(order);
-    std::vector<std::uint32_t> results(block_count);
-
-    // sizes in bytes; a pixel is one byte
-    const std::size_t frame_bytes = current.pixels.size();
-    const std::size_t positions_bytes = positions.size() * sizeof(std::uint16_t);
-    const std::size_t results_bytes = results.size() * sizeof(std::uint32_t);
-
-    end_step(&CudaTimings::prepare_ms);
-
-    // reserve GPU memory
-    std::uint8_t* gpu_previous = nullptr;
-    std::uint8_t* gpu_current = nullptr;
-    std::uint16_t* gpu_positions = nullptr;
-    std::uint32_t* gpu_results = nullptr;
-    check(cudaMalloc(&gpu_previous, frame_bytes), "reserve memory for the previous frame");
-    check(cudaMalloc(&gpu_current, frame_bytes), "reserve memory for the current frame");
-    check(cudaMalloc(&gpu_positions, positions_bytes), "reserve memory for the positions table");
-    check(cudaMalloc(&gpu_results, results_bytes), "reserve memory for the results");
-    end_step(&CudaTimings::reserve_ms);
-
-    // copy the inputs to the GPU
-    check(cudaMemcpy(gpu_previous, previous.pixels.data(), frame_bytes, cudaMemcpyHostToDevice),
-          "copy the previous frame");
-    check(cudaMemcpy(gpu_current, current.pixels.data(), frame_bytes, cudaMemcpyHostToDevice),
-          "copy the current frame");
-    check(cudaMemcpy(gpu_positions, positions.data(), positions_bytes, cudaMemcpyHostToDevice),
-          "copy the positions table");
-    end_step(&CudaTimings::copy_in_ms);
-
-    // one thread block per image block
-    switch (version) {
-        case CudaVersion::kGlobalMemory:
-            match_blocks_kernel<<<block_count, kThreadsPerBlock>>>(gpu_previous, gpu_current,
-                                                                   current.width, current.height,
-                                                                   gpu_positions, gpu_results);
-            break;
-        case CudaVersion::kSharedMemory:
-            match_blocks_shared_kernel<<<block_count, kThreadsPerBlock>>>(
-                gpu_previous, gpu_current, current.width, current.height, gpu_positions,
-                gpu_results);
-            break;
-        case CudaVersion::kPackedPixels:
-            match_blocks_packed_kernel<<<block_count, kThreadsPerBlock>>>(
-                gpu_previous, gpu_current, current.width, current.height, gpu_positions,
-                gpu_results);
-            break;
-    }
-    check(cudaGetLastError(), "start the kernel");
-    end_step(&CudaTimings::kernel_ms);
-
-    // copy the answers back; this waits for the kernel to finish
-    check(cudaMemcpy(results.data(), gpu_results, results_bytes, cudaMemcpyDeviceToHost),
-          "copy the results back");
-    end_step(&CudaTimings::copy_out_ms);
-
-    check(cudaFree(gpu_previous), "free the previous frame");
-    check(cudaFree(gpu_current), "free the current frame");
-    check(cudaFree(gpu_positions), "free the positions table");
-    check(cudaFree(gpu_results), "free the results");
-    end_step(&CudaTimings::release_ms);
-
-    MotionField field;
-    field.blocks_x = blocks_x;
-    field.blocks_y = blocks_y;
-    for (std::uint32_t packed : results) {
-        const std::uint32_t position = packed & 0xFFFF;
-        const int m = order[position];
-
-        MotionVector motion;
-        motion.dx = static_cast<std::int16_t>(kMotionMin + m % kMotionsPerRow);
-        motion.dy = static_cast<std::int16_t>(kMotionMin + m / kMotionsPerRow);
-        motion.score = packed >> 16;
-        field.vectors.push_back(motion);
-    }
-    end_step(&CudaTimings::unpack_ms);
-
+    BlockMatcher matcher(current.width, current.height, version, timer);
+    matcher.copy_in(previous, timer);
+    matcher.keep_as_previous();
+    matcher.copy_in(current, timer);
+    MotionField field = matcher.match(timer);
+    matcher.release(timer);
     return field;
 }
 
@@ -458,6 +550,50 @@ MotionField match_blocks_cuda(const Frame& previous, const Frame& current, CudaV
 MotionField match_blocks_cuda_timed(const Frame& previous, const Frame& current,
                                     CudaTimings& timings, CudaVersion version) {
     return run_block_matching(previous, current, version, &timings);
+}
+
+class CudaMotionEstimator::State {
+public:
+    State(int width, int height, CudaVersion version, StepTimer timer)
+        : matcher_(width, height, version, timer) {}
+
+    std::optional<MotionField> add_frame(const Frame& frame, CudaTimings* timings) {
+        StepTimer timer(timings);
+        validate_frame(frame, matcher_.width(), matcher_.height());
+        matcher_.copy_in(frame, timer);
+
+        std::optional<MotionField> field;
+        if (has_previous_) {
+            field = matcher_.match(timer);
+        }
+        // Last, so that a failure above leaves the previous frame in place.
+        matcher_.keep_as_previous();
+        has_previous_ = true;
+        return field;
+    }
+
+private:
+    BlockMatcher matcher_;
+    bool has_previous_ = false;
+};
+
+CudaMotionEstimator::CudaMotionEstimator(int width, int height, CudaVersion version) {
+    validate_size(width, height);
+    state_ = std::make_unique<State>(width, height, version, StepTimer(nullptr));
+}
+
+// These are here because only this file knows how to destroy a State.
+CudaMotionEstimator::~CudaMotionEstimator() = default;
+CudaMotionEstimator::CudaMotionEstimator(CudaMotionEstimator&& other) noexcept = default;
+CudaMotionEstimator& CudaMotionEstimator::operator=(CudaMotionEstimator&& other) noexcept = default;
+
+std::optional<MotionField> CudaMotionEstimator::add_frame(const Frame& frame) {
+    return state_->add_frame(frame, nullptr);
+}
+
+std::optional<MotionField> CudaMotionEstimator::add_frame_timed(const Frame& frame,
+                                                                CudaTimings& timings) {
+    return state_->add_frame(frame, &timings);
 }
 
 }  // namespace mfs
