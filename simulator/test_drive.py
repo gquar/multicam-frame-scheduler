@@ -1,8 +1,16 @@
 import json
+from dataclasses import replace
 
 import pytest
 import replay
-from drive import CAMERAS, Drive, TurnSignal, load_drive
+from drive import (
+    ARGOVERSE_CAMERAS,
+    NUSCENES_CAMERAS,
+    Drive,
+    TurnSignal,
+    load_argoverse,
+    load_nuscenes,
+)
 from policies import NewestFrameFirst
 from simulation import Camera, RecordedCamera, simulate
 
@@ -11,7 +19,7 @@ START_US = 1_500_000_000_000_000
 
 def write_dataset(folder):
     """A tiny dataset in the nuScenes format: two scenes, six cameras and a lidar."""
-    sensors = [*CAMERAS, "LIDAR_TOP"]
+    sensors = [*NUSCENES_CAMERAS, "LIDAR_TOP"]
     tables = {
         "scene": [{"token": "s1", "name": "scene-1"}, {"token": "s2", "name": "scene-2"}],
         "sample": [{"token": "a", "scene_token": "s1"}, {"token": "b", "scene_token": "s2"}],
@@ -31,7 +39,7 @@ def write_dataset(folder):
             }
         )
 
-    for i, name in enumerate(CAMERAS):
+    for i, name in enumerate(NUSCENES_CAMERAS):
         for ms in (300, 100, 0):  # not in order, as in the real tables
             add(name, "a", ms + i)
         add(name, "b", 9000)  # another scene
@@ -48,13 +56,13 @@ def write_dataset(folder):
 
 def test_loads_only_this_scenes_camera_frames_and_signals(tmp_path):
     write_dataset(tmp_path)
-    drive = load_drive(tmp_path, tmp_path, "scene-1")
+    drive = load_nuscenes(tmp_path, tmp_path, "scene-1")
     assert drive.frames_ms == [[i, 100 + i, 300 + i] for i in range(6)]
     assert drive.left.lit_ms == [50, 250]
     assert drive.right.lit_ms == []
     assert drive.duration_ms == 305
     with pytest.raises(ValueError, match="scene-9"):
-        load_drive(tmp_path, tmp_path, "scene-9")
+        load_nuscenes(tmp_path, tmp_path, "scene-9")
 
 
 def test_a_blinking_signal_stays_on_until_two_dark_seconds():
@@ -70,10 +78,12 @@ def test_a_signal_does_not_look_ahead():
     assert [signal.is_on(now) for now in (2000, 2500, 2999, 3000)] == [True, False, False, True]
 
 
-def test_a_signal_matters_to_both_cameras_on_its_side():
-    drive = Drive([[0.0]] * 6, left=TurnSignal([0]), right=TurnSignal([5000]))
+def test_a_signal_matters_to_every_camera_on_its_side():
+    drive = Drive(
+        NUSCENES_CAMERAS, [[0.0]] * 6, 100, left=TurnSignal([0]), right=TurnSignal([5000])
+    )
     on = [
-        {name for name, s in zip(CAMERAS, drive.situations(now), strict=True) if s.signal_on}
+        {n for n, s in zip(NUSCENES_CAMERAS, drive.situations(now), strict=True) if s.signal_on}
         for now in (100, 3000, 5000)
     ]
     assert on == [
@@ -83,6 +93,83 @@ def test_a_signal_matters_to_both_cameras_on_its_side():
     ]
     ahead = [s.in_travel_direction for s in drive.situations(100)]
     assert ahead == [True, False, False, False, False, False]
+
+    drive = Drive(ARGOVERSE_CAMERAS, [[0.0]] * 7, 50, right=TurnSignal([0]))
+    on = {n for n, s in zip(ARGOVERSE_CAMERAS, drive.situations(0), strict=True) if s.signal_on}
+    assert on == {"ring_front_right", "ring_side_right", "ring_rear_right"}
+
+
+def write_log(folder, frames=3):
+    """A tiny Argoverse 2 log: a frame every 50 ms, each camera 5 ms after the last."""
+    for i, name in enumerate([*ARGOVERSE_CAMERAS, "stereo_front_left"]):
+        images = folder / "sensors" / "cameras" / name
+        images.mkdir(parents=True)
+        for frame in range(frames):
+            time_ns = 315_966_265_000_000_000 + (frame * 50 + i * 5) * 1_000_000
+            (images / f"{time_ns}.jpg").touch()
+
+
+def test_loads_argoverse_times_from_the_image_names(tmp_path):
+    write_log(tmp_path)
+    drive = load_argoverse(tmp_path)
+    assert drive.frames_ms == [[i * 5, 50 + i * 5, 100 + i * 5] for i in range(7)]
+    assert not any(s.signal_on for s in drive.situations(50))
+    with pytest.raises(ValueError, match="ring_front_center"):
+        load_argoverse(tmp_path / "missing")
+
+
+def test_plans_with_the_median_and_reserves_for_the_slowest():
+    motion = replay.MOTION_MS
+    planned, reserve = replay.plan([10, 14, 12], cameras=6)
+    assert planned == pytest.approx(12 + 2 * motion)
+    assert planned + reserve == pytest.approx(14 + 6 * motion)
+
+
+def test_measured_times_are_the_ones_reported():
+    times = sorted(replay.load_times())
+    assert len(times) == 1200
+    assert (times[0], times[-1]) == (12.248, 13.957)  # as in decision 5
+
+
+def test_urgency_helps_the_front_camera_only_when_overloaded(tmp_path):
+    write_log(tmp_path, frames=100)
+    drive = load_argoverse(tmp_path)
+    reports = replay.replay(drive, [12.6], limit_ms=150)
+    rates = {
+        name: [report.results_per_second(c, 0, drive.duration_ms) for c in range(7)]
+        for name, report in reports.items()
+    }
+    assert rates["urgent first"][0] > 1.5 * rates["newest first"][0]
+    others = rates["urgent first"][1:]  # equally urgent, so none is favored
+    assert max(others) < 1.1 * min(others)
+    assert all(r.missed_limits(c, 150) == 0 for r in reports.values() for c in range(7))
+
+    # at a third of the load, both policies have time for every frame
+    light = replace(drive, frames_ms=[times[::3] for times in drive.frames_ms])
+    for report in replay.replay(light, [12.6], limit_ms=150).values():
+        assert report.skipped == 0
+
+
+def test_a_signal_helps_its_side_without_a_shorter_limit(tmp_path):
+    write_log(tmp_path, frames=100)
+    drive = replace(load_argoverse(tmp_path), left=replay.pretend_signal(0, 5))
+    report = replay.replay(drive, [12.6], limit_ms=150)["urgent first"]
+    front, *sides = [report.results_per_second(c, 0, drive.duration_ms) for c in range(7)]
+    assert min(sides[0::2]) > 1.3 * max(sides[1::2])  # left cameras against right
+    assert front > max(sides)
+    assert all(report.missed_limits(c, 150) == 0 for c in range(7))
+
+
+def test_a_pretend_signal_is_reported_as_made_up(tmp_path, monkeypatch, capsys):
+    write_log(tmp_path, frames=100)
+    monkeypatch.setattr(
+        "sys.argv", ["r", "argoverse", str(tmp_path), "--pretend-left-signal", "1", "2"]
+        + ["--signal-limit", "100"],
+    )
+    replay.main()
+    printed = capsys.readouterr().out
+    assert "The turn signal is made up." in printed
+    assert "shorter limit while signaling" in printed
 
 
 def test_recorded_times_give_the_same_run_as_an_even_camera():
@@ -100,11 +187,47 @@ def test_a_recording_can_end_before_the_run_does():
 
 def test_replay_runs_every_policy_on_the_same_frames(tmp_path, monkeypatch, capsys):
     write_dataset(tmp_path)
-    monkeypatch.setattr("sys.argv", ["r", str(tmp_path), str(tmp_path), "--scene", "scene-1"])
+    folder = str(tmp_path)
+    scene = ["--scene", "scene-1", "--signal-limit", "150"]
+    monkeypatch.setattr("sys.argv", ["r", "nuscenes", folder, folder, *scene])
     replay.main()
     printed = capsys.readouterr().out
     assert "18 frames in 0.3 s" in printed
-    reports = replay.replay(load_drive(tmp_path, tmp_path, "scene-1"), seed=1)
+    drive = load_nuscenes(tmp_path, tmp_path, "scene-1")
+    reports = replay.replay(drive, [12.6], limit_ms=200, signal_limit_ms=150)
+    assert len(reports) == 3
     for name, report in reports.items():
         assert name in printed
         assert report.produced == 18
+
+
+def test_one_silent_camera_does_not_stop_urgency_for_the_rest(tmp_path):
+    write_log(tmp_path, frames=100)
+    drive = load_argoverse(tmp_path)
+    broken = drive.silence("ring_rear_right", 1000, 1e9)
+    report = replay.replay(broken, [12.6], limit_ms=150)["urgent first"]
+    assert report.results_per_second(0, 1500, 4500) == pytest.approx(20, abs=0.5)
+    assert all(report.missed_limits(c, 150) == 0 for c in range(6))
+
+
+def test_a_camera_that_returns_is_served_within_two_turns(tmp_path):
+    write_log(tmp_path, frames=100)
+    drive = load_argoverse(tmp_path).silence("ring_rear_right", 1000, 3000)
+    report = replay.replay(drive, [12.6], limit_ms=150)["urgent first"]
+    back_ms = next(t for t in drive.frames_ms[6] if t >= 3000)
+    first = next(r for r in report.results if r.frame.camera == 6 and r.finished_ms > back_ms)
+    # One turn may already be running. It is the most overdue, so it goes next.
+    assert first.finished_ms - back_ms < 2 * (12.6 + 7 * replay.MOTION_MS)
+
+
+def test_the_replay_reports_a_silent_camera(tmp_path, monkeypatch, capsys):
+    write_log(tmp_path, frames=100)
+    assert replay.find_alerts(load_argoverse(tmp_path)) == []
+    command = ["r", "argoverse", str(tmp_path), "--silence"]
+    monkeypatch.setattr("sys.argv", [*command, "ring_front_left", "1", "2"])
+    replay.main()
+    # Its last frame is at 0.955 s, so the alert is 3.5 frames of 50 ms later.
+    assert "ring_front_left is silent, raised at 1.13 s until 2.00 s." in capsys.readouterr().out
+    monkeypatch.setattr("sys.argv", [*command, "no_such_camera", "1", "2"])
+    with pytest.raises(SystemExit):
+        replay.main()

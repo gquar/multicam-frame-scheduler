@@ -1,18 +1,20 @@
 """Simulates cameras sharing one GPU, to compare scheduling policies.
 
 Nothing here uses a real GPU or real video. The clock jumps from one event to the
-next, and the time to process each frame is made up. It can be fixed or vary.
+next. The time to process a frame can be fixed, made up, or drawn from times that
+were measured on a GPU.
 Frames can arrive evenly or at times recorded from a real drive (see drive.py).
 """
 
 from __future__ import annotations
 
 import random
+from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from policies import NewestFrameFirst, SimpleQueue
-from scheduler import Frame
+from scheduler import Frame, SilenceAlarm
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,11 @@ class Report:
     camera_count: int
     duration_ms: float
 
+    def _times_ms(self, camera: int) -> list[tuple[float, float]]:
+        """When each of this camera's processed pictures was taken and finished."""
+        mine = [r for r in self.results if r.frame.camera == camera]
+        return [(r.frame.captured_ms, r.finished_ms) for r in mine]
+
     def gaps_ms(self, camera: int) -> list[float]:
         """How long this camera went between results, each time.
 
@@ -88,6 +95,48 @@ class Report:
         rounding = 1e-6  # so that a result exactly on time is not a miss
         return sum(gap > limit_ms + rounding for gap in self.gaps_ms(camera))
 
+    def avoidable_misses_ms(
+        self, camera: int, limit_ms: float, captures_ms: list[float]
+    ) -> list[float]:
+        """How late each result was that a faster GPU could have delivered on time.
+
+        captures_ms has the time of every picture this camera took. A miss can't be
+        avoided if the camera itself took no new picture for longer than the limit.
+        """
+        rounding = 1e-6
+        late = []
+        used = 0  # how many pictures were taken up to the last one processed
+        capture_ms = finish_ms = 0.0
+        for next_capture_ms, next_finish_ms in [
+            *self._times_ms(camera),
+            (self.duration_ms, self.duration_ms),
+        ]:
+            in_time = used < len(captures_ms) and captures_ms[used] - capture_ms <= limit_ms
+            late_ms = next_finish_ms - finish_ms - limit_ms
+            if in_time and late_ms > rounding:
+                late.append(late_ms)
+            used = bisect_right(captures_ms, next_capture_ms)
+            capture_ms, finish_ms = next_capture_ms, next_finish_ms
+        return late
+
+    def reaction_ms(self, camera: int) -> tuple[float, float]:
+        """The average and worst time to notice something new in front of a camera.
+
+        Something appears at a random moment of the run. It is noticed when the
+        first processed picture taken after that moment has its result. Anything
+        not noticed by the end counts as noticed then, so a camera that is never
+        served can't look good.
+        """
+        done = self._times_ms(camera)
+        total = worst = previous_ms = 0.0
+        for capture_ms, finish_ms in [*done, (self.duration_ms, self.duration_ms)]:
+            # From the previous picture to this one, the wait falls steadily.
+            longest, shortest = finish_ms - previous_ms, finish_ms - capture_ms
+            total += (capture_ms - previous_ms) * (longest + shortest) / 2
+            worst = max(worst, longest)
+            previous_ms = capture_ms
+        return total / self.duration_ms, worst
+
 
 def varying_gpu_ms(seed: int) -> Callable[[], float]:
     """Made-up GPU times: usually 20 ms, 5% take 30 ms and 1% take 80 ms.
@@ -99,12 +148,19 @@ def varying_gpu_ms(seed: int) -> Callable[[], float]:
     return lambda: rng.choices([20.0, 30.0, 80.0], weights=[94, 5, 1])[0]
 
 
+def measured_gpu_ms(times_ms: list[float], seed: int) -> Callable[[], float]:
+    """GPU times drawn at random from measured ones. The same seed gives the same times."""
+    rng = random.Random(seed)
+    return lambda: rng.choice(times_ms)
+
+
 def simulate(
     cameras: list[Camera] | list[RecordedCamera],
     policy: SimpleQueue | NewestFrameFirst,
     gpu_ms: float | Callable[[], float],
     duration_ms: float,
     motion_ms: float = 0.0,
+    alarm: SilenceAlarm | None = None,
 ) -> Report:
     """Run the cameras through one policy for duration_ms of simulated time.
 
@@ -114,6 +170,8 @@ def simulate(
     motion_ms is the time to estimate motion in one frame. Every frame needs it,
     even one that is skipped later. The GPU does it for all the frames that have
     arrived since its last turn, just before it processes the chosen frame.
+
+    alarm, if given, records the cameras that go silent. It doesn't change the schedule.
     """
     frames_made = [0] * len(cameras)
     results: list[Result] = []
@@ -130,6 +188,8 @@ def simulate(
         events = [next_capture_ms(i) for i in range(len(cameras))]
         if processing is not None:
             events.append(finishes_ms)
+        if alarm is not None:
+            events.append(alarm.next_check_ms())
         now = min(events, default=float("inf"))
         if now > duration_ms:
             break
@@ -144,6 +204,10 @@ def simulate(
                 policy.add_frame(Frame(camera=index, captured_ms=now))
                 frames_made[index] += 1
                 need_motion += 1
+                if alarm is not None:
+                    alarm.frame_arrived(index, now)
+        if alarm is not None:
+            alarm.check(now)
 
         if processing is None:
             processing = policy.next_frame(now)

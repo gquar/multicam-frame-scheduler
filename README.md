@@ -19,8 +19,9 @@ A vehicle's cameras can produce more frames than its GPU can analyze. If every f
 | Test images and block-matching tests | All pass, including the CUDA tests on an A100 |
 | Block matching on the CPU (reference) | Working |
 | Block matching in CUDA | Three versions working and timed; [comparing four pixels at a time](results/2026-12-28-four-pixels-at-a-time.md) made the kernel 4 times faster, and [reusing GPU memory](results/2026-12-28-reusing-gpu-memory.md) made the whole call another 1.7 times faster |
-| Scheduling policies | Four policies compared in a [simulator](simulator/simulation.py) with made-up GPU times; not yet connected to a GPU |
-| Detection model, camera networking | Planned |
+| Scheduling policies | Four policies compared in a [simulator](simulator/simulation.py) with made-up GPU times, and replayed on real drives with measured detection times; not yet connected to a GPU |
+| Detection model | [Five pretrained models](detector/detectors.py) timed on an A100 slice; [RT-DETRv2-S was chosen](results/2026-12-29-choosing-a-detector.md) at about 12.6 ms per frame |
+| Connecting the parts, camera networking | Planned |
 
 ## Build and test
 
@@ -40,10 +41,20 @@ python3 -m venv .venv && .venv/bin/pip install pytest
 .venv/bin/python simulator/compare.py    # compares the scheduling policies on one trip
 ```
 
-It can also replay a real drive from [nuScenes](https://www.nuscenes.org/nuscenes), using its frame times and turn signals. The dataset is not included. You need the mini split and the CAN bus expansion:
+It can also replay real drives, using their frame times and detection times measured on a GPU. The datasets are not included. [nuScenes](https://www.nuscenes.org/nuscenes) (the mini split and the CAN bus expansion) has 6 cameras and turn signals. [Argoverse 2](https://www.argoverse.org/av2.html) (one log of the sensor dataset) has 7 cameras and about twice as many frames per second:
 
 ```bash
-.venv/bin/python simulator/replay.py path/to/v1.0-mini path/to/can_bus --scene scene-0061
+.venv/bin/python simulator/replay.py nuscenes path/to/v1.0-mini path/to/can_bus --scene scene-0061
+.venv/bin/python simulator/replay.py argoverse path/to/log
+.venv/bin/python simulator/replay.py argoverse path/to/log --silence ring_rear_right 5 7    # a camera fails for 2 s
+```
+
+The detector comparison needs PyTorch and a folder of driving images, which are not included:
+
+```bash
+.venv/bin/pip install -r detector/requirements.txt
+.venv/bin/pytest detector --weights    # downloads the model weights
+.venv/bin/python detector/benchmark.py path/to/images
 ```
 
 The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatch](scripts/adroit/gpu_test.sbatch) shows how to build and test it on a Slurm cluster, and [gpu_bench.sbatch](scripts/adroit/gpu_bench.sbatch) times it.
@@ -54,6 +65,7 @@ The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatc
 - [How threads agree on the best match](docs/decisions/0002-atomic-minimum.md)
 - [How the scheduler chooses frames](docs/decisions/0003-scheduler-rules.md)
 - [Reusing GPU memory between frames](docs/decisions/0004-reuse-gpu-memory.md)
+- [Choosing an object detector](docs/decisions/0005-choosing-a-detector.md)
 
 ## License
 

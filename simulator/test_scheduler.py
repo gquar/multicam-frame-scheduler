@@ -2,6 +2,7 @@ from scheduler import (
     CameraState,
     Frame,
     Situation,
+    SilenceAlarm,
     choose_camera,
     choose_camera_with_urgency,
     choose_most_urgent,
@@ -72,6 +73,13 @@ def test_urgency_is_direction_then_signal_then_motion():
     assert order == [3, 2, 1, 0]
 
 
+def test_equally_urgent_cameras_share_spare_time():
+    # The third is closest to its limit. The last is closer still, but less urgent.
+    cameras = [camera_with(ms, SIGNAL) for ms in (100, 90, 80)] + [camera_with(70, CALM)]
+    assert choose_most_urgent(cameras) == 2
+    assert choose_most_urgent([camera_with(80, SIGNAL), camera_with(80, SIGNAL)]) == 0
+
+
 def test_spare_time_goes_to_the_most_urgent_camera():
     rear, left = camera_with(100, CALM), camera_with(150, SIGNAL)
     assert choose_camera([rear, left], now_ms=500) == 0
@@ -105,6 +113,30 @@ def test_the_urgent_camera_needs_a_waiting_frame():
 def test_a_camera_without_a_frame_still_needs_a_turn():
     cameras = [camera_with(150, SIGNAL), camera_with(15, CALM, has_frame=False)]
     assert not has_spare_time(cameras, 0, now_ms=500, gpu_ms=10)
+
+
+def test_no_time_is_saved_for_a_camera_that_is_late_without_a_frame():
+    urgent = camera_with(150, AHEAD)
+    # A frame arriving now would take until 10 ms: on time for one, late for the other.
+    assert not has_spare_time([urgent, camera_with(10, has_frame=False)], 0, 500, gpu_ms=10)
+    assert has_spare_time([urgent, camera_with(9, has_frame=False)], 0, 500, gpu_ms=10)
+    # With a frame waiting, a late camera still stops the urgent one.
+    assert not has_spare_time([urgent, camera_with(9)], 0, 500, gpu_ms=10)
+
+
+def test_the_alarm_waits_for_three_missed_frames_and_ends_when_one_arrives():
+    alarm = SilenceAlarm(cameras=2, period_ms=100)
+    alarm.frame_arrived(0, 100)
+    alarm.frame_arrived(1, 300)
+    assert alarm.next_check_ms() == 450
+    alarm.check(449)
+    assert alarm.alerts == []
+    alarm.check(450)
+    alarm.check(500)  # still silent, so no second alert
+    assert [(a.camera, a.raised_ms, a.ended_ms) for a in alarm.alerts] == [(0, 450, None)]
+    assert alarm.next_check_ms() == 650
+    alarm.frame_arrived(0, 600)
+    assert alarm.alerts[0].ended_ms == 600
 
 
 def test_a_signal_shortens_the_limit_only_while_it_is_on():
