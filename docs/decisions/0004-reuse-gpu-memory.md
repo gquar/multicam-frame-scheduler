@@ -1,9 +1,9 @@
 # 4. Reusing GPU memory between frames
 
-**Status:** implemented. Not yet timed on a GPU.
+**Status:** implemented and [timed](../../results/2026-12-28-reusing-gpu-memory.md): the whole call fell from 0.646 to 0.383 ms.
 
 ## Problem
-Each call to `match_blocks_cuda` reserves GPU memory, copies in two frames, and frees the memory again. In the [last measurement](../../results/2026-12-28-four-pixels-at-a-time.md), the steps around the kernel took longer than the kernel itself. A camera's previous frame was also copied to the GPU twice: once as the current frame, then again as the previous one.
+Each call to `match_blocks_cuda` reserves GPU memory, copies in two frames, and frees the memory again. In an [earlier measurement](../../results/2026-12-28-four-pixels-at-a-time.md), the steps around the kernel took longer than the kernel itself. A camera's previous frame was also copied to the GPU twice: once as the current frame, then again as the previous one.
 
 ## Decision
 `CudaMotionEstimator` is an object that owns the GPU memory for one camera. It reserves memory once and copies in only the new frame. After each match, the two frame buffers swap roles by exchanging pointers.

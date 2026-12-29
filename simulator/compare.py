@@ -22,8 +22,8 @@ LIMIT_MS = 200.0
 # choose it again once detection has been measured.
 SIGNAL_LIMIT_MS = 150.0
 
-# One whole call on an A100 slice, including copies. See results/.
-MOTION_MS = 0.65
+# One CudaMotionEstimator call on an A100 slice, including copies. See results/.
+MOTION_MS = 0.383
 
 # A usual turn: 20 ms to detect, plus motion for the 3 frames that arrive meanwhile.
 PLANNED_GPU_MS = 20.0 + 3 * MOTION_MS
