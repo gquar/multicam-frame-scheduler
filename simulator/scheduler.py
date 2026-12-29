@@ -99,10 +99,14 @@ def has_spare_time(
 
     Assumes the others then run one at a time, closest to its limit first.
     Cameras with no waiting frame count too, since their next frame needs a turn.
+    The exception is one that would be late even if its frame arrived now. Saving
+    time can't help it, and one silent camera must not stop urgency for the rest.
     reserve_ms is extra time held back once, in case one frame is very slow.
     """
     deadlines = sorted(
-        camera.deadline_ms for index, camera in enumerate(cameras) if index != first
+        camera.deadline_ms
+        for index, camera in enumerate(cameras)
+        if index != first and (camera.newest is not None or now_ms + gpu_ms <= camera.deadline_ms)
     )
     finish_ms = now_ms + reserve_ms + gpu_ms  # when `first` is done, at worst
     for deadline_ms in deadlines:
@@ -120,3 +124,41 @@ def choose_camera_with_urgency(
     if urgent is not None and has_spare_time(cameras, urgent, now_ms, gpu_ms, reserve_ms):
         return urgent
     return choose_camera(cameras, now_ms)
+
+
+@dataclass
+class Alert:
+    """A camera that stopped sending frames."""
+
+    camera: int
+    raised_ms: float
+    ended_ms: float | None = None  # None while it is still silent
+
+
+class SilenceAlarm:
+    """Raises an alert when a camera has missed several frames in a row.
+
+    Waits half a frame longer than that, because frames don't arrive exactly on time.
+    """
+
+    def __init__(self, cameras: int, period_ms: float, missed_frames: int = 3) -> None:
+        self._wait_ms = (missed_frames + 0.5) * period_ms
+        self._last_frame_ms = [0.0] * cameras
+        self._silent: dict[int, Alert] = {}  # by camera
+        self.alerts: list[Alert] = []
+
+    def frame_arrived(self, camera: int, now_ms: float) -> None:
+        self._last_frame_ms[camera] = now_ms
+        if camera in self._silent:
+            self._silent.pop(camera).ended_ms = now_ms
+
+    def next_check_ms(self) -> float:
+        """When the next alert is due if no more frames arrive."""
+        waiting = [t for i, t in enumerate(self._last_frame_ms) if i not in self._silent]
+        return min(waiting, default=float("inf")) + self._wait_ms
+
+    def check(self, now_ms: float) -> None:
+        for camera, last_ms in enumerate(self._last_frame_ms):
+            if camera not in self._silent and last_ms + self._wait_ms <= now_ms:
+                self._silent[camera] = Alert(camera, now_ms)
+                self.alerts.append(self._silent[camera])

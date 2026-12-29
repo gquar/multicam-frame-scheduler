@@ -12,6 +12,10 @@ Cameras produce more frames than the detection model can process. Which frame sh
 
 Time is spare only if every other camera could still meet its limit after the urgent frame runs. The check adds up the turns of all the cameras, because each one can look safe alone while together they need too much time. When there is no spare time, only rules 1 and 2 apply.
 
+The check leaves out a camera that has no frame and would be late even if one arrived now. Saving time can't help it. When its next frame arrives, it is the most overdue, so it goes first.
+
+**Silent cameras:** an alert is raised when a camera has missed three frames in a row, plus half a frame for uneven timing. The scheduler can't replace the missing pictures, but the rest of the vehicle should know that it can't see in that direction.
+
 **Limit:** 150 ms for every camera. It can be made shorter for a camera while its turn signal is on, but that is off by default.
 
 The check assumes that every frame takes the typical time, and holds back one reserve in case a single frame is very slow.
@@ -35,6 +39,8 @@ Simulated schedules, using real frame times and measured detection times. The in
 - **If detection is much slower than planned, the limit is not kept:** at 50% slower, cameras missed it often.
 - **No shorter limit while signaling:** on one log, 125 ms changed nothing, and 100 ms gave the left cameras about 1 more result per second but cut the front from 20.0 to 16.7. An earlier test with made-up detection times (usually 20 ms, rarely 80 ms) did need a shorter limit, because there was much less spare time.
 - **Light load:** in nuScenes scene 0061, 6 cameras send 69 frames per second and the GPU nearly keeps up, so urgency gains little. The front camera's average reaction time fell from 71 to 66 ms. Results were late 45 times, against 28 for newest first. A faster GPU could have avoided 24 and 8 of these, all less than 10 ms late. The rest happened because the camera took no picture for longer than the limit.
+
+- **Silent cameras:** before the check left them out, one silent camera stopped urgency for all the others. With the rear-right camera of the same log cut after 5 seconds, the front camera got 12.8 results per second instead of 20.0. The alert was raised 0.16 s after the cut. It raised no false alarms on the 10 nuScenes mini scenes, where cameras pause for up to 250 ms, or on 6 Argoverse 2 logs.
 
 These measures don't show whether the urgent cameras were the right ones to favor. That needs a test with labeled objects.
 

@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import pytest
 import replay
@@ -78,7 +79,9 @@ def test_a_signal_does_not_look_ahead():
 
 
 def test_a_signal_matters_to_every_camera_on_its_side():
-    drive = Drive(NUSCENES_CAMERAS, [[0.0]] * 6, left=TurnSignal([0]), right=TurnSignal([5000]))
+    drive = Drive(
+        NUSCENES_CAMERAS, [[0.0]] * 6, 100, left=TurnSignal([0]), right=TurnSignal([5000])
+    )
     on = [
         {n for n, s in zip(NUSCENES_CAMERAS, drive.situations(now), strict=True) if s.signal_on}
         for now in (100, 3000, 5000)
@@ -91,7 +94,7 @@ def test_a_signal_matters_to_every_camera_on_its_side():
     ahead = [s.in_travel_direction for s in drive.situations(100)]
     assert ahead == [True, False, False, False, False, False]
 
-    drive = Drive(ARGOVERSE_CAMERAS, [[0.0]] * 7, right=TurnSignal([0]))
+    drive = Drive(ARGOVERSE_CAMERAS, [[0.0]] * 7, 50, right=TurnSignal([0]))
     on = {n for n, s in zip(ARGOVERSE_CAMERAS, drive.situations(0), strict=True) if s.signal_on}
     assert on == {"ring_front_right", "ring_side_right", "ring_rear_right"}
 
@@ -142,16 +145,14 @@ def test_urgency_helps_the_front_camera_only_when_overloaded(tmp_path):
     assert all(r.missed_limits(c, 150) == 0 for r in reports.values() for c in range(7))
 
     # at a third of the load, both policies have time for every frame
-    light = Drive(drive.cameras, [times[::3] for times in drive.frames_ms])
+    light = replace(drive, frames_ms=[times[::3] for times in drive.frames_ms])
     for report in replay.replay(light, [12.6], limit_ms=150).values():
         assert report.skipped == 0
 
 
 def test_a_signal_helps_its_side_without_a_shorter_limit(tmp_path):
     write_log(tmp_path, frames=100)
-    drive = Drive(
-        ARGOVERSE_CAMERAS, load_argoverse(tmp_path).frames_ms, left=replay.pretend_signal(0, 5)
-    )
+    drive = replace(load_argoverse(tmp_path), left=replay.pretend_signal(0, 5))
     report = replay.replay(drive, [12.6], limit_ms=150)["urgent first"]
     front, *sides = [report.results_per_second(c, 0, drive.duration_ms) for c in range(7)]
     assert min(sides[0::2]) > 1.3 * max(sides[1::2])  # left cameras against right
@@ -198,3 +199,35 @@ def test_replay_runs_every_policy_on_the_same_frames(tmp_path, monkeypatch, caps
     for name, report in reports.items():
         assert name in printed
         assert report.produced == 18
+
+
+def test_one_silent_camera_does_not_stop_urgency_for_the_rest(tmp_path):
+    write_log(tmp_path, frames=100)
+    drive = load_argoverse(tmp_path)
+    broken = drive.silence("ring_rear_right", 1000, 1e9)
+    report = replay.replay(broken, [12.6], limit_ms=150)["urgent first"]
+    assert report.results_per_second(0, 1500, 4500) == pytest.approx(20, abs=0.5)
+    assert all(report.missed_limits(c, 150) == 0 for c in range(6))
+
+
+def test_a_camera_that_returns_is_served_within_two_turns(tmp_path):
+    write_log(tmp_path, frames=100)
+    drive = load_argoverse(tmp_path).silence("ring_rear_right", 1000, 3000)
+    report = replay.replay(drive, [12.6], limit_ms=150)["urgent first"]
+    back_ms = next(t for t in drive.frames_ms[6] if t >= 3000)
+    first = next(r for r in report.results if r.frame.camera == 6 and r.finished_ms > back_ms)
+    # One turn may already be running. It is the most overdue, so it goes next.
+    assert first.finished_ms - back_ms < 2 * (12.6 + 7 * replay.MOTION_MS)
+
+
+def test_the_replay_reports_a_silent_camera(tmp_path, monkeypatch, capsys):
+    write_log(tmp_path, frames=100)
+    assert replay.find_alerts(load_argoverse(tmp_path)) == []
+    command = ["r", "argoverse", str(tmp_path), "--silence"]
+    monkeypatch.setattr("sys.argv", [*command, "ring_front_left", "1", "2"])
+    replay.main()
+    # Its last frame is at 0.955 s, so the alert is 3.5 frames of 50 ms later.
+    assert "ring_front_left is silent, raised at 1.13 s until 2.00 s." in capsys.readouterr().out
+    monkeypatch.setattr("sys.argv", [*command, "no_such_camera", "1", "2"])
+    with pytest.raises(SystemExit):
+        replay.main()

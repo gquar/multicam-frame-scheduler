@@ -45,6 +45,7 @@ It can also replay real drives, using their frame times and detection times meas
 ```bash
 .venv/bin/python simulator/replay.py nuscenes path/to/v1.0-mini path/to/can_bus --scene scene-0061
 .venv/bin/python simulator/replay.py argoverse path/to/log
+.venv/bin/python simulator/replay.py argoverse path/to/log --silence ring_rear_right 5 7    # a camera fails for 2 s
 ```
 
 The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatch](scripts/adroit/gpu_test.sbatch) shows how to build and test it on a Slurm cluster, and [gpu_bench.sbatch](scripts/adroit/gpu_bench.sbatch) times it.

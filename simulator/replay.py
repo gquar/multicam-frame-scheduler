@@ -20,6 +20,7 @@ from pathlib import Path
 from compare import MOTION_MS
 from drive import Drive, TurnSignal, load_argoverse, load_nuscenes
 from policies import NewestFrameFirst, UrgentFirst
+from scheduler import Alert, SilenceAlarm
 from simulation import RecordedCamera, Report, measured_gpu_ms, simulate
 
 TIMES = Path(__file__).with_name("rtdetrv2_s_times.csv")
@@ -72,6 +73,15 @@ def replay(
     }
 
 
+def find_alerts(drive: Drive) -> list[Alert]:
+    """The cameras that go silent. This depends only on when frames arrive."""
+    alarm = SilenceAlarm(len(drive.cameras), drive.period_ms)
+    cameras = [RecordedCamera(times) for times in drive.frames_ms]
+    policy = NewestFrameFirst([float("inf")] * len(cameras))
+    simulate(cameras, policy, 0.0, drive.duration_ms, alarm=alarm)
+    return alarm.alerts
+
+
 def signal_seconds(drive: Drive, camera: int) -> tuple[float, float]:
     """How long this camera's signal was on and off, checked every 10 ms."""
     checks = range(0, int(drive.duration_ms), 10)
@@ -114,6 +124,12 @@ def main() -> None:
     options.add_argument("--limit", type=float, default=150.0, help="ms between results")
     options.add_argument("--signal-limit", type=float, help="also try this one while signaling")
     options.add_argument("--seed", type=int, default=1)
+    options.add_argument(
+        "--silence",
+        nargs=3,
+        metavar=("CAMERA", "START", "END"),
+        help="pretend a camera sends nothing from one second to another",
+    )
     parser = argparse.ArgumentParser(description="Replay a recorded drive.")
     datasets = parser.add_subparsers(dest="dataset", required=True)
     nuscenes = datasets.add_parser("nuscenes", parents=[options])
@@ -135,6 +151,13 @@ def main() -> None:
             drive = replace(drive, left=pretend_signal(*args.pretend_left_signal))
             print("The turn signal is made up.")
 
+    if args.silence:
+        camera, start_s, end_s = args.silence
+        if camera not in drive.cameras:
+            parser.error(f"no camera called {camera}; choose from {', '.join(drive.cameras)}")
+        drive = drive.silence(camera, float(start_s) * 1000, float(end_s) * 1000)
+        print(f"{camera} is made to go silent.")
+
     detect_ms = load_times()
     planned_ms, reserve_ms = plan(detect_ms, len(drive.cameras))
     frames = sum(len(times) for times in drive.frames_ms)
@@ -146,6 +169,10 @@ def main() -> None:
     longest = max(b - a for t in drive.frames_ms for a, b in zip(t, t[1:]))
     print(f"Longest time a camera sent nothing: {longest:.0f} ms.")
     print(f"Planned time per frame: {planned_ms:.1f} ms. Reserve: {reserve_ms:.1f} ms.")
+    for alert in find_alerts(drive):
+        end = "the end" if alert.ended_ms is None else f"{alert.ended_ms / 1000:.2f} s"
+        name = drive.cameras[alert.camera]
+        print(f"ALERT: {name} is silent, raised at {alert.raised_ms / 1000:.2f} s until {end}.")
     for name, report in replay(drive, detect_ms, args.limit, args.signal_limit, args.seed).items():
         print_report(name, report, drive, args.limit)
 

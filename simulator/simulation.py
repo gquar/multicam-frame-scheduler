@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from policies import NewestFrameFirst, SimpleQueue
-from scheduler import Frame
+from scheduler import Frame, SilenceAlarm
 
 
 @dataclass(frozen=True)
@@ -160,6 +160,7 @@ def simulate(
     gpu_ms: float | Callable[[], float],
     duration_ms: float,
     motion_ms: float = 0.0,
+    alarm: SilenceAlarm | None = None,
 ) -> Report:
     """Run the cameras through one policy for duration_ms of simulated time.
 
@@ -169,6 +170,8 @@ def simulate(
     motion_ms is the time to estimate motion in one frame. Every frame needs it,
     even one that is skipped later. The GPU does it for all the frames that have
     arrived since its last turn, just before it processes the chosen frame.
+
+    alarm, if given, records the cameras that go silent. It doesn't change the schedule.
     """
     frames_made = [0] * len(cameras)
     results: list[Result] = []
@@ -185,6 +188,8 @@ def simulate(
         events = [next_capture_ms(i) for i in range(len(cameras))]
         if processing is not None:
             events.append(finishes_ms)
+        if alarm is not None:
+            events.append(alarm.next_check_ms())
         now = min(events, default=float("inf"))
         if now > duration_ms:
             break
@@ -199,6 +204,10 @@ def simulate(
                 policy.add_frame(Frame(camera=index, captured_ms=now))
                 frames_made[index] += 1
                 need_motion += 1
+                if alarm is not None:
+                    alarm.frame_arrived(index, now)
+        if alarm is not None:
+            alarm.check(now)
 
         if processing is None:
             processing = policy.next_frame(now)

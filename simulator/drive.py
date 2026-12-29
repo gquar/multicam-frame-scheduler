@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from scheduler import Situation
@@ -59,12 +59,20 @@ class Drive:
 
     cameras: list[str]  # the one facing forward comes first
     frames_ms: list[list[float]]  # one list per camera, in the same order
+    period_ms: float  # the usual time between a camera's frames
     left: TurnSignal = TurnSignal([])
     right: TurnSignal = TurnSignal([])
 
     @property
     def duration_ms(self) -> float:
         return max(times[-1] for times in self.frames_ms)
+
+    def silence(self, camera: str, start_ms: float, end_ms: float) -> Drive:
+        """The same drive, but this camera sends nothing from start to end."""
+        silent = self.cameras.index(camera)
+        frames_ms = list(self.frames_ms)
+        frames_ms[silent] = [t for t in frames_ms[silent] if not start_ms <= t < end_ms]
+        return replace(self, frames_ms=frames_ms)
 
     def situations(self, now_ms: float) -> list[Situation]:
         """Every drive so far goes forward. A signal matters to every camera on its side."""
@@ -115,6 +123,7 @@ def load_nuscenes(tables: Path, can_bus: Path, scene_name: str) -> Drive:
 
     return Drive(
         cameras=NUSCENES_CAMERAS,
+        period_ms=1000 / 12,
         frames_ms=[since_start(times_us[name]) for name in NUSCENES_CAMERAS],
         left=signal("left_signal"),
         right=signal("right_signal"),
@@ -133,5 +142,6 @@ def load_argoverse(log: Path) -> Drive:
     start_ns = min(times[0] for times in times_ns)
     return Drive(
         cameras=ARGOVERSE_CAMERAS,
+        period_ms=1000 / 20,
         frames_ms=[[(time - start_ns) / 1e6 for time in times] for times in times_ns],
     )
