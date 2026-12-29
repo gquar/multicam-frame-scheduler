@@ -1,6 +1,6 @@
 """Drives one simulated trip with each policy and prints how they compare.
 
-    python simulator/compare.py [--seconds 60] [--seed 1]
+    python simulator/compare.py [--seconds 60] [--seed 1] [--signal-limit 150]
 
 The car drives forward and has its left signal on for the middle third of the trip.
 Only the motion estimation time was measured on a GPU. The rest is made up.
@@ -18,6 +18,9 @@ from simulation import Camera, Report, simulate, varying_gpu_ms
 CAMERAS = ["front", "left", "right", "rear"]
 PERIOD_MS = 1000 / 30
 LIMIT_MS = 200.0
+# A camera's limit while its turn signal is on. Tuned for the made-up times below, so
+# choose it again once detection has been measured.
+SIGNAL_LIMIT_MS = 150.0
 
 # One whole call on an A100 slice, including copies. See results/.
 MOTION_MS = 0.65
@@ -38,7 +41,9 @@ def situations(signal_on: bool) -> list[Situation]:
     ]
 
 
-def run_trip(seconds: float, seed: int) -> dict[str, Report]:
+def run_trip(
+    seconds: float, seed: int, signal_limit_ms: float = SIGNAL_LIMIT_MS
+) -> dict[str, Report]:
     """Run every policy on the same frames and the same GPU times."""
     duration_ms = seconds * 1000
     cameras = [Camera(PERIOD_MS, offset_ms=i * PERIOD_MS / 4) for i in range(4)]
@@ -51,6 +56,9 @@ def run_trip(seconds: float, seed: int) -> dict[str, Report]:
         "simple queue": SimpleQueue(),
         "newest first": NewestFrameFirst(limits),
         "urgent first": UrgentFirst(limits, situations_at, PLANNED_GPU_MS, RESERVE_MS),
+        "urgent first, shorter limit while signaling": UrgentFirst(
+            limits, situations_at, PLANNED_GPU_MS, RESERVE_MS, signal_limit_ms
+        ),
     }
     return {
         name: simulate(cameras, policy, varying_gpu_ms(seed), duration_ms, MOTION_MS)
@@ -64,7 +72,7 @@ def print_report(name: str, report: Report) -> None:
     print(f"  result age: median {statistics.median(ages):.0f} ms, worst {max(ages):.0f} ms")
     print(f"  frames skipped: {report.skipped / report.produced:.0%}")
     print("           results per second        longest   missed")
-    print("  camera   before  signal   after    gap (ms)  limits")
+    print(f"  camera   before  signal   after    gap (ms)  {LIMIT_MS:.0f} ms")
     third = report.duration_ms / 3
     for camera, camera_name in enumerate(CAMERAS):
         rates = [report.results_per_second(camera, i * third, (i + 1) * third) for i in range(3)]
@@ -79,10 +87,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Compare the scheduling policies.")
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--signal-limit", type=float, default=SIGNAL_LIMIT_MS)
     args = parser.parse_args()
 
     print("Simulated trip. Detection times are made up.")
-    for name, report in run_trip(args.seconds, args.seed).items():
+    for name, report in run_trip(args.seconds, args.seed, args.signal_limit).items():
         print_report(name, report)
 
 

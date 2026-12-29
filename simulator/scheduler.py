@@ -33,6 +33,15 @@ class CameraState:
     last_result_ms: float = 0.0
     newest: Frame | None = None  # a newer frame replaces this one
     situation: Situation = field(default_factory=Situation)
+    signal_limit_ms: float | None = None  # replaces limit_ms while signaling, if shorter
+
+    @property
+    def deadline_ms(self) -> float:
+        """When this camera's next result is due."""
+        limit_ms = self.limit_ms
+        if self.situation.signal_on and self.signal_limit_ms is not None:
+            limit_ms = min(limit_ms, self.signal_limit_ms)
+        return self.last_result_ms + limit_ms
 
 
 def choose_camera(cameras: list[CameraState], now_ms: float) -> int | None:
@@ -47,8 +56,7 @@ def choose_camera(cameras: list[CameraState], now_ms: float) -> int | None:
     for index, camera in enumerate(cameras):
         if camera.newest is None:
             continue
-        deadline_ms = camera.last_result_ms + camera.limit_ms
-        time_left = deadline_ms - now_ms  # negative if already late
+        time_left = camera.deadline_ms - now_ms  # negative if already late
         if time_left < best_time_left:
             best = index
             best_time_left = time_left
@@ -86,9 +94,7 @@ def has_spare_time(
     reserve_ms is extra time held back once, in case one frame is very slow.
     """
     deadlines = sorted(
-        camera.last_result_ms + camera.limit_ms
-        for index, camera in enumerate(cameras)
-        if index != first
+        camera.deadline_ms for index, camera in enumerate(cameras) if index != first
     )
     finish_ms = now_ms + reserve_ms + gpu_ms  # when `first` is done, at worst
     for deadline_ms in deadlines:

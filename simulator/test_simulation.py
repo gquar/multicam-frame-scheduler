@@ -203,6 +203,22 @@ def test_urgency_can_change_during_a_run():
     assert right > 3 * left
 
 
+def test_a_shorter_signal_limit_helps_that_camera_without_starving_front():
+    reports = compare.run_trip(seconds=60, seed=1)
+
+    def rates_during_signal(name):
+        report = reports[name]
+        return [report.results_per_second(camera, 20_000, 40_000) for camera in range(4)]
+
+    even = rates_during_signal("newest first")
+    ranked = rates_during_signal("urgent first")
+    shorter = rates_during_signal("urgent first, shorter limit while signaling")
+
+    assert shorter[LEFT] > 1.5 * ranked[LEFT]
+    assert shorter[LEFT] > even[LEFT]
+    assert shorter[FRONT] > even[FRONT]
+
+
 def test_results_per_second_counts_only_its_own_part_of_the_run():
     # Results at 5, 15, 25 and 35 ms.
     report = simulate([Camera(10)], NewestFrameFirst([100]), gpu_ms=5, duration_ms=39)
@@ -214,7 +230,7 @@ def test_the_comparison_runs_every_policy_on_the_same_frames(capsys, monkeypatch
     compare.main()
     printed = capsys.readouterr().out
     reports = compare.run_trip(seconds=6, seed=1)
-    assert len(reports) == 3
+    assert len(reports) == 4
     assert len({report.produced for report in reports.values()}) == 1
     for name, report in reports.items():
         assert name in printed

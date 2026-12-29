@@ -78,6 +78,8 @@ class UrgentFirst(NewestFrameFirst):
     and that one of them takes reserve_ms longer. Higher values protect the limits
     better but leave less spare time.
 
+    signal_limit_ms is a shorter limit for a camera while its turn signal is on.
+
     situations has one entry per camera, or is a function that returns them for a
     given time, for drives where the situation changes.
     """
@@ -88,8 +90,11 @@ class UrgentFirst(NewestFrameFirst):
         situations: list[Situation] | Callable[[float], list[Situation]],
         planned_gpu_ms: float,
         reserve_ms: float = 0.0,
+        signal_limit_ms: float | None = None,
     ) -> None:
         super().__init__(limits_ms)
+        for camera in self._cameras:
+            camera.signal_limit_ms = signal_limit_ms
         self._situations = situations
         self._planned_gpu_ms = planned_gpu_ms
         self._reserve_ms = reserve_ms

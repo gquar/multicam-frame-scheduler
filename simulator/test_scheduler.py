@@ -107,6 +107,26 @@ def test_a_camera_without_a_frame_still_needs_a_turn():
     assert not has_spare_time(cameras, 0, now_ms=500, gpu_ms=10)
 
 
+def test_a_signal_shortens_the_limit_only_while_it_is_on():
+    left = CameraState(limit_ms=200, last_result_ms=300, signal_limit_ms=150)
+    assert left.deadline_ms == 500
+    left.situation = SIGNAL
+    assert left.deadline_ms == 450
+    left.signal_limit_ms = 250  # never makes the limit longer
+    assert left.deadline_ms == 500
+
+
+def test_both_scheduling_rules_use_the_shorter_limit():
+    # Left has 40 ms left normally, but is 10 ms late while signaling.
+    front, left = camera_with(30, AHEAD), camera_with(40, SIGNAL)
+    assert choose_camera([front, left], now_ms=500) == 0
+    assert has_spare_time([front, left], 0, now_ms=500, gpu_ms=10)
+
+    left.signal_limit_ms = 150
+    assert choose_camera([front, left], now_ms=500) == 1
+    assert not has_spare_time([front, left], 0, now_ms=500, gpu_ms=10)
+
+
 def test_the_reserve_is_counted_once():
     # With left first and 5 ms held back, the others finish at 25 and 35 ms.
     left = camera_with(150, SIGNAL)

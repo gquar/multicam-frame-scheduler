@@ -12,6 +12,8 @@ Cameras produce more frames than the detection model can process. Which frame sh
 
 Time is spare only if every other camera could still meet its limit after the urgent frame runs. The check adds up the turns of all the cameras, because each one can look safe alone while together they need too much time. When there is no spare time, only rules 1 and 2 apply.
 
+A camera also gets a shorter limit while its turn signal is on (150 ms instead of 200 ms in the simulator). Ranking alone barely helped it, because the front camera ranks higher and took nearly all the spare time.
+
 The check assumes that every frame takes the typical time, and holds back one reserve in case a single frame is very slow.
 
 The baseline for comparison is a simple queue that processes every frame in order.
@@ -24,4 +26,5 @@ The baseline for comparison is a simple queue that processes every frame in orde
 
 ## Consequences
 - The spare-time check needs an estimate of how long the GPU takes per frame. The simulator uses made-up times, so the typical time and the reserve must be set again from real measurements. Two very slow frames close together can still make a camera miss its limit.
+- The shorter signal limit takes turns from the front camera, and too short a limit leaves no spare time at all. In simulation with typical 20 ms detections, 150 ms was the only one of four values (100, 125, 150 and 175 ms) that kept both cameras above their rate without urgency. With 25 ms detections it no longer did, so this value depends on the real detection time.
 - Something visible only in a dropped frame is missed. The evaluation must measure missed objects as well as delay.
