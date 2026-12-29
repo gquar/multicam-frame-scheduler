@@ -20,7 +20,8 @@ A vehicle's cameras can produce more frames than its GPU can analyze. If every f
 | Block matching on the CPU (reference) | Working |
 | Block matching in CUDA | Three versions working and timed; [comparing four pixels at a time](results/2026-12-28-four-pixels-at-a-time.md) made the kernel 4 times faster, and [reusing GPU memory](results/2026-12-28-reusing-gpu-memory.md) made the whole call another 1.7 times faster |
 | Scheduling policies | Four policies compared in a [simulator](simulator/simulation.py) with made-up GPU times; not yet connected to a GPU |
-| Detection model, camera networking | Planned |
+| Detection model | [Five pretrained models](detector/detectors.py) behind one interface, with a [benchmark](detector/benchmark.py) to choose between them; not yet timed on a GPU |
+| Connecting the parts, camera networking | Planned |
 
 ## Build and test
 
@@ -40,6 +41,14 @@ python3 -m venv .venv && .venv/bin/pip install pytest
 .venv/bin/python simulator/compare.py    # compares the scheduling policies on one trip
 ```
 
+The detector comparison needs PyTorch and a folder of driving images, which are not included:
+
+```bash
+.venv/bin/pip install -r detector/requirements.txt
+.venv/bin/pytest detector --weights    # downloads the model weights
+.venv/bin/python detector/benchmark.py path/to/images
+```
+
 The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatch](scripts/adroit/gpu_test.sbatch) shows how to build and test it on a Slurm cluster, and [gpu_bench.sbatch](scripts/adroit/gpu_bench.sbatch) times it.
 
 ## Design notes
@@ -48,6 +57,7 @@ The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatc
 - [How threads agree on the best match](docs/decisions/0002-atomic-minimum.md)
 - [How the scheduler chooses frames](docs/decisions/0003-scheduler-rules.md)
 - [Reusing GPU memory between frames](docs/decisions/0004-reuse-gpu-memory.md)
+- [Choosing an object detector](docs/decisions/0005-choosing-a-detector.md)
 
 ## License
 

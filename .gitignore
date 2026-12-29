@@ -3,6 +3,7 @@ build/
 .idea/
 .DS_Store
 *.out
+mfs-detector-*.csv
 *.nsys-rep
 *.ncu-rep
 data/
