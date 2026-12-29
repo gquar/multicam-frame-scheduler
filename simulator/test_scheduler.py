@@ -72,6 +72,13 @@ def test_urgency_is_direction_then_signal_then_motion():
     assert order == [3, 2, 1, 0]
 
 
+def test_equally_urgent_cameras_share_spare_time():
+    # The third is closest to its limit. The last is closer still, but less urgent.
+    cameras = [camera_with(ms, SIGNAL) for ms in (100, 90, 80)] + [camera_with(70, CALM)]
+    assert choose_most_urgent(cameras) == 2
+    assert choose_most_urgent([camera_with(80, SIGNAL), camera_with(80, SIGNAL)]) == 0
+
+
 def test_spare_time_goes_to_the_most_urgent_camera():
     rear, left = camera_with(100, CALM), camera_with(150, SIGNAL)
     assert choose_camera([rear, left], now_ms=500) == 0

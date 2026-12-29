@@ -18,8 +18,8 @@ from simulation import Camera, Report, simulate, varying_gpu_ms
 CAMERAS = ["front", "left", "right", "rear"]
 PERIOD_MS = 1000 / 30
 LIMIT_MS = 200.0
-# A camera's limit while its turn signal is on. Tuned for the made-up times below, so
-# choose it again once detection has been measured.
+# A camera's limit while its turn signal is on. It helps with the slow made-up times
+# below. With the measured ones it isn't needed (see decision 3).
 SIGNAL_LIMIT_MS = 150.0
 
 # One CudaMotionEstimator call on an A100 slice, including copies. See results/.

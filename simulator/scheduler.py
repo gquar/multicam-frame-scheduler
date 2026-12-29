@@ -74,10 +74,18 @@ def urgency(situation: Situation) -> tuple[bool, bool, float]:
 
 
 def choose_most_urgent(cameras: list[CameraState]) -> int | None:
-    """Return the most urgent camera that has a waiting frame, or None."""
+    """Return the most urgent camera that has a waiting frame, or None.
+
+    If several are equally urgent, the one closest to its limit wins, so they share
+    the spare time. If that is equal too, the lower index wins.
+    """
     waiting = [i for i, camera in enumerate(cameras) if camera.newest is not None]
-    # max keeps the first of equals, so the lower index wins
-    return max(waiting, key=lambda i: urgency(cameras[i].situation), default=None)
+
+    def rank(index: int) -> tuple[tuple[bool, bool, float], float]:
+        camera = cameras[index]
+        return urgency(camera.situation), -camera.deadline_ms  # an earlier deadline is larger
+
+    return max(waiting, key=rank, default=None)
 
 
 def has_spare_time(

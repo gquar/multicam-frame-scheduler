@@ -1,7 +1,11 @@
-"""Reads one recorded drive from the nuScenes dataset: frame times and turn signals.
+"""Reads recorded drives: when each camera took a frame, and the turn signals.
 
-Needs the camera data and the CAN bus expansion. The dataset is not included; see
-https://www.nuscenes.org/nuscenes. No images are opened here, only their times.
+- nuScenes: 6 cameras at about 12 frames per second, with turn signals. Needs the
+  camera data and the CAN bus expansion: https://www.nuscenes.org/nuscenes
+- Argoverse 2 (sensor dataset): 7 cameras at 20 frames per second, without turn
+  signals: https://www.argoverse.org/av2.html
+
+The datasets are not included. No images are opened here, only their times.
 """
 
 from __future__ import annotations
@@ -13,13 +17,23 @@ from pathlib import Path
 
 from scheduler import Situation
 
-CAMERAS = [
+# The camera facing forward comes first in each list.
+NUSCENES_CAMERAS = [
     "CAM_FRONT",
     "CAM_FRONT_LEFT",
     "CAM_FRONT_RIGHT",
     "CAM_BACK_LEFT",
     "CAM_BACK_RIGHT",
     "CAM_BACK",
+]
+ARGOVERSE_CAMERAS = [
+    "ring_front_center",
+    "ring_front_left",
+    "ring_front_right",
+    "ring_side_left",
+    "ring_side_right",
+    "ring_rear_left",
+    "ring_rear_right",
 ]
 
 # The recorded signal follows the blinking bulb, so it drops to 0 between blinks.
@@ -43,27 +57,29 @@ class TurnSignal:
 class Drive:
     """A recorded drive. Times are in milliseconds from its first camera frame."""
 
-    frames_ms: list[list[float]]  # one list per camera, in the order of CAMERAS
-    left: TurnSignal
-    right: TurnSignal
+    cameras: list[str]  # the one facing forward comes first
+    frames_ms: list[list[float]]  # one list per camera, in the same order
+    left: TurnSignal = TurnSignal([])
+    right: TurnSignal = TurnSignal([])
 
     @property
     def duration_ms(self) -> float:
         return max(times[-1] for times in self.frames_ms)
 
     def situations(self, now_ms: float) -> list[Situation]:
-        """Every drive so far goes forward. A signal matters to both cameras on its side."""
+        """Every drive so far goes forward. A signal matters to every camera on its side."""
         left, right = self.left.is_on(now_ms), self.right.is_on(now_ms)
         return [
             Situation(
-                in_travel_direction=name == "CAM_FRONT",
-                signal_on=(left and name.endswith("LEFT")) or (right and name.endswith("RIGHT")),
+                in_travel_direction=index == 0,
+                signal_on=(left and name.lower().endswith("left"))
+                or (right and name.lower().endswith("right")),
             )
-            for name in CAMERAS
+            for index, name in enumerate(self.cameras)
         ]
 
 
-def load_drive(tables: Path, can_bus: Path, scene_name: str) -> Drive:
+def load_nuscenes(tables: Path, can_bus: Path, scene_name: str) -> Drive:
     """Load one scene.
 
     tables is the folder with scene.json, and can_bus the one with the CAN files.
@@ -81,7 +97,7 @@ def load_drive(tables: Path, can_bus: Path, scene_name: str) -> Drive:
     samples = {s["token"] for s in table("sample") if s["scene_token"] == scene["token"]}
     channels = {sensor["token"]: sensor["channel"] for sensor in table("sensor")}
     cameras = {c["token"]: channels[c["sensor_token"]] for c in table("calibrated_sensor")}
-    times_us: dict[str, list[int]] = {name: [] for name in CAMERAS}
+    times_us: dict[str, list[int]] = {name: [] for name in NUSCENES_CAMERAS}
     for image in table("sample_data"):
         camera = cameras[image["calibrated_sensor_token"]]
         if camera in times_us and image["sample_token"] in samples:
@@ -98,7 +114,24 @@ def load_drive(tables: Path, can_bus: Path, scene_name: str) -> Drive:
         return TurnSignal(since_start([m["utime"] for m in messages if m[name]]))
 
     return Drive(
-        frames_ms=[since_start(times_us[name]) for name in CAMERAS],
+        cameras=NUSCENES_CAMERAS,
+        frames_ms=[since_start(times_us[name]) for name in NUSCENES_CAMERAS],
         left=signal("left_signal"),
         right=signal("right_signal"),
+    )
+
+
+def load_argoverse(log: Path) -> Drive:
+    """Load one log. Each image is named after its capture time in nanoseconds."""
+    times_ns = []
+    for name in ARGOVERSE_CAMERAS:
+        images = (log / "sensors" / "cameras" / name).glob("*.jpg")
+        times_ns.append(sorted(int(image.stem) for image in images))
+        if not times_ns[-1]:
+            raise ValueError(f"no images from {name} in {log}")
+
+    start_ns = min(times[0] for times in times_ns)
+    return Drive(
+        cameras=ARGOVERSE_CAMERAS,
+        frames_ms=[[(time - start_ns) / 1e6 for time in times] for times in times_ns],
     )

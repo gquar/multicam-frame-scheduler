@@ -3,8 +3,8 @@ import math
 import compare
 import pytest
 from policies import NewestFrameFirst, SimpleQueue, UrgentFirst
-from scheduler import Situation
-from simulation import Camera, simulate, varying_gpu_ms
+from scheduler import Frame, Situation
+from simulation import Camera, RecordedCamera, Report, Result, simulate, varying_gpu_ms
 
 PERIOD_MS = 1000 / 30
 
@@ -235,3 +235,37 @@ def test_the_comparison_runs_every_policy_on_the_same_frames(capsys, monkeypatch
     for name, report in reports.items():
         assert name in printed
         assert len(report.results) + report.skipped + report.unfinished == report.produced
+
+
+def test_reaction_time_by_hand():
+    # Pictures at 0 and 50 give results at 10 and 60; the run ends at 100.
+    # Appear in (0, 50]: wait 60 down to 10, 35 on average. After 50: 50 down to 0, 25.
+    report = simulate([Camera(50)], NewestFrameFirst([100]), gpu_ms=10, duration_ms=99.999)
+    average, worst = report.reaction_ms(0)
+    assert average == pytest.approx(30, abs=0.01)
+    assert worst == pytest.approx(60)
+
+
+def test_a_camera_that_is_never_served_has_the_worst_reaction_time():
+    report = Report([], produced=9, skipped=9, unfinished=0, camera_count=1, duration_ms=100)
+    assert report.reaction_ms(0) == (50, 100)
+
+
+def test_a_miss_is_avoidable_only_if_the_camera_took_a_picture_in_time():
+    def late(*pictures):
+        """Results at 10 and 200 ms with a limit of 100, so the second is 90 late."""
+        results = [Result(Frame(0, 0), 0, 10), Result(Frame(0, pictures[-1]), 190, 200)]
+        report = Report(results, 2, 0, 0, camera_count=1, duration_ms=200)
+        assert report.missed_limits(0, 100) == 1
+        return report.avoidable_misses_ms(0, 100, [0, *pictures])
+
+    assert late(100) == [90]
+    assert late(101) == []
+    assert late(60, 180) == [90]  # the picture at 60 would have been in time
+
+
+def test_an_instant_gpu_has_only_unavoidable_misses():
+    pictures = [0, 90, 300, 350, 460]
+    report = simulate([RecordedCamera(pictures)], NewestFrameFirst([100]), 0, duration_ms=500)
+    assert report.missed_limits(0, 100) == 2
+    assert report.avoidable_misses_ms(0, 100, pictures) == []
