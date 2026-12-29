@@ -20,7 +20,7 @@ A vehicle's cameras can produce more frames than its GPU can analyze. If every f
 | Block matching on the CPU (reference) | Working |
 | Block matching in CUDA | Three versions working and timed; [comparing four pixels at a time](results/2026-12-28-four-pixels-at-a-time.md) made the kernel 4 times faster, and [reusing GPU memory](results/2026-12-28-reusing-gpu-memory.md) made the whole call another 1.7 times faster |
 | Scheduling policies | Four policies compared in a [simulator](simulator/simulation.py) with made-up GPU times; not yet connected to a GPU |
-| Detection model | [Five pretrained models](detector/detectors.py) behind one interface, with a [benchmark](detector/benchmark.py) to choose between them; not yet timed on a GPU |
+| Detection model | [Five pretrained models](detector/detectors.py) timed on an A100 slice; [RT-DETRv2-S was chosen](results/2026-12-29-choosing-a-detector.md) at about 12.6 ms per frame |
 | Connecting the parts, camera networking | Planned |
 
 ## Build and test
