@@ -40,6 +40,12 @@ python3 -m venv .venv && .venv/bin/pip install pytest
 .venv/bin/python simulator/compare.py    # compares the scheduling policies on one trip
 ```
 
+It can also replay a real drive from [nuScenes](https://www.nuscenes.org/nuscenes), using its frame times and turn signals. The dataset is not included. You need the mini split and the CAN bus expansion:
+
+```bash
+.venv/bin/python simulator/replay.py path/to/v1.0-mini path/to/can_bus --scene scene-0061
+```
+
 The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatch](scripts/adroit/gpu_test.sbatch) shows how to build and test it on a Slurm cluster, and [gpu_bench.sbatch](scripts/adroit/gpu_bench.sbatch) times it.
 
 ## Design notes

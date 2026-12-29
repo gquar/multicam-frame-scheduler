@@ -2,6 +2,7 @@
 
 Nothing here uses a real GPU or real video. The clock jumps from one event to the
 next, and the time to process each frame is made up. It can be fixed or vary.
+Frames can arrive evenly or at times recorded from a real drive (see drive.py).
 """
 
 from __future__ import annotations
@@ -20,6 +21,21 @@ class Camera:
 
     period_ms: float
     offset_ms: float = 0.0
+
+    def capture_ms(self, index: int) -> float:
+        """When frame number index (from 0) is captured."""
+        return self.offset_ms + index * self.period_ms
+
+
+@dataclass(frozen=True)
+class RecordedCamera:
+    """A camera that produces its frames at recorded times, in increasing order."""
+
+    times_ms: list[float]
+
+    def capture_ms(self, index: int) -> float:
+        """When frame number index is captured, or infinity after the last one."""
+        return self.times_ms[index] if index < len(self.times_ms) else float("inf")
 
 
 @dataclass(frozen=True)
@@ -84,7 +100,7 @@ def varying_gpu_ms(seed: int) -> Callable[[], float]:
 
 
 def simulate(
-    cameras: list[Camera],
+    cameras: list[Camera] | list[RecordedCamera],
     policy: SimpleQueue | NewestFrameFirst,
     gpu_ms: float | Callable[[], float],
     duration_ms: float,
@@ -107,8 +123,7 @@ def simulate(
     need_motion = 0  # frames that arrived since the GPU last started
 
     def next_capture_ms(index: int) -> float:
-        camera = cameras[index]
-        return camera.offset_ms + frames_made[index] * camera.period_ms
+        return cameras[index].capture_ms(frames_made[index])
 
     while True:
         # jump to the earliest upcoming event
