@@ -1,6 +1,6 @@
 import pytest
 import torch
-from detect_log import COLUMNS, detect_all, find_pictures
+from detect_log import COLUMNS, count_boxes, detect_all, find_pictures
 from detectors import Detections
 from PIL import Image
 
@@ -32,6 +32,7 @@ def test_saves_every_picture_even_with_nothing_in_it(tmp_path):
         ["ring_front_center", "100", first, "car", "0.900", "1.0", "2.0", "3.0", "4.2"],
         ["ring_front_center", "50", second, "", "", "", "", "", ""],
     ]
+    assert count_boxes(rows) == 1  # the blue picture has none
     assert all(len(row) == len(COLUMNS) for row in rows)
 
 

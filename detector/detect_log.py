@@ -65,6 +65,12 @@ def detect_all(detector, pictures: list[Path], wait) -> tuple[list[list], list[f
     return rows, times_ms
 
 
+def count_boxes(rows: list[list]) -> int:
+    """The rows with a box in them, leaving out pictures where nothing was found."""
+    name = COLUMNS.index("name")
+    return sum(row[name] != "" for row in rows)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Save the boxes for every picture of a log.")
     parser.add_argument("log", type=Path)
@@ -88,8 +94,7 @@ def main() -> None:
         writer.writerow(COLUMNS)
         writer.writerows(rows)
 
-    boxes = sum(row[2] != "" for row in rows)
-    print(f"{boxes} boxes saved to {args.output}")
+    print(f"{count_boxes(rows)} boxes saved to {args.output}")
     print(
         f"time per picture at full size: median {percentile(times_ms, 50):.2f} ms, "
         f"p99 {percentile(times_ms, 99):.2f} ms, max {max(times_ms):.2f} ms"
