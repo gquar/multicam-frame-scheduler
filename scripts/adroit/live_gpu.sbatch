@@ -36,7 +36,8 @@ nvidia-smi --query-gpu=name,driver_version,clocks.sm,power.draw --format=csv,noh
 sha256sum apps/live_gpu.cpp src/torch/detector.cpp src/runtime/*.cpp src/cuda/block_matching.cu
 
 echo "== PyTorch must not use the CUDA runtime inside this program"
-if nm -D --defined-only build/cuda-torch/mfs_live_gpu | grep -E " (cuda|__cuda)"; then
+visible=$(nm -D --defined-only build/cuda-torch/mfs_live_gpu)  # stops the job if it fails
+if grep -E " (cuda|__cuda)" <<< "$visible"; then
     echo "it would: these are visible to it"
     exit 1
 fi
