@@ -200,7 +200,7 @@ def check(slowdown: float = 1.0, baseline: dict | None = None) -> tuple[list[str
         for measure in measure_all(slowdown):
             before = None if baseline is None else baseline.get(scenario, {}).get(measure.name)
             if not measure.passes():
-                verdict = "FAIL: over the limit" if not measure.at_least else "FAIL: under the limit"
+                verdict = f"FAIL: {'under' if measure.at_least else 'over'} the limit"
             elif baseline is not None and before is None:
                 verdict = "FAIL: not in the baseline"
             elif before is not None and measure.regressed(before):
