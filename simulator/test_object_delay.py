@@ -7,7 +7,7 @@ import pyarrow.feather as feather
 import pytest
 from drive import ARGOVERSE_CAMERAS, load_argoverse
 from labels import Camera, Labels, Pose, View
-from object_delay import find_truth, follow, load_boxes, match, overlap
+from object_delay import find_truth, follow, load_boxes, load_detect_times, match, overlap
 from scheduler import Frame
 from simulation import Report, Result
 
@@ -165,15 +165,15 @@ def write_boxes(folder, log, first=0):
     with path.open("w", newline="") as file:
         writer = csv.writer(file)
         sides = ["left", "top", "right", "bottom"]
-        writer.writerow(["camera", "timestamp_ns", "name", "score", *sides])
+        writer.writerow(["camera", "timestamp_ns", "detect_ms", "name", "score", *sides])
         for camera in ARGOVERSE_CAMERAS:
             for i in range(60):
                 time_ns = START_NS + i * 50_000_000
                 views = labels.views(camera, time_ns)
                 if camera == "ring_front_center" and i >= first and views:
-                    writer.writerow([camera, time_ns, "car", 0.9, *views[0].box])
+                    writer.writerow([camera, time_ns, 12.5, "car", 0.9, *views[0].box])
                 else:
-                    writer.writerow([camera, time_ns, *[""] * 6])
+                    writer.writerow([camera, time_ns, 12.5, *[""] * 6])
     return path
 
 
@@ -189,6 +189,18 @@ def test_the_detector_must_have_run_on_every_picture(tmp_path):
         find_truth(tmp_path, drive, boxes)
 
 
+def test_counts_each_picture_once_in_the_detection_times(tmp_path):
+    path = tmp_path / "boxes.csv"
+    path.write_text(
+        "camera,timestamp_ns,detect_ms,name,score,left,top,right,bottom\n"
+        "ring_front_center,1,12.5,car,0.9,0,0,1,1\n"
+        "ring_front_center,1,12.5,bus,0.8,0,0,1,1\n"
+        "ring_front_center,2,14.0,,,,,,\n"
+        "ring_side_left,1,13.0,,,,,,\n"
+    )
+    assert load_detect_times(path) == [12.5, 14.0, 13.0]
+
+
 def test_prints_every_policy(tmp_path, monkeypatch, capsys):
     write_log(tmp_path)
     path = write_boxes(tmp_path, tmp_path, first=10)
@@ -197,5 +209,6 @@ def test_prints_every_policy(tmp_path, monkeypatch, capsys):
     printed = capsys.readouterr().out
     assert "1 labeled objects came into view." in printed
     assert "1 of the others appear after the recording starts." in printed
+    assert "a median of 12.50 ms" in printed
     assert "every picture, instantly" in printed
     assert "newest first" in printed and "urgent first" in printed

@@ -3,8 +3,9 @@
     python simulator/object_delay.py LOG boxes.csv [--limit 150] [--runs 20]
 
 LOG is the folder of one Argoverse 2 log, with its labels. boxes.csv has what the
-detector finds in every picture, from detector/detect_log.py. Each policy only
-gets to see the boxes from the pictures it processes. The schedule is simulated.
+detector finds in every picture and how long each one took, from
+detector/detect_log.py. Each policy only gets to see the boxes from the pictures it
+processes. The schedule is simulated, with detection times drawn from the measured ones.
 
 Comparing with the detector on every picture separates two kinds of failure:
 an object it never finds is the model's miss, not the scheduler's.
@@ -23,7 +24,7 @@ import numpy as np
 from drive import Drive, load_argoverse
 from labels import Labels, View
 from policies import SimpleQueue
-from replay import load_times, replay
+from replay import plan, replay
 from simulation import RecordedCamera, Report, simulate
 
 # The labels' boxes are looser than the detector's, so ask for less overlap than
@@ -54,6 +55,16 @@ def load_boxes(path: Path) -> dict[tuple[str, int], Boxes]:
                 sides = [float(row[side]) for side in ("left", "top", "right", "bottom")]
                 found.append((row["name"], np.array(sides)))
     return dict(boxes)
+
+
+def load_detect_times(path: Path) -> list[float]:
+    """How long the detector took on each picture, in ms, counting each picture once."""
+    with path.open(newline="") as file:
+        times = {
+            (row["camera"], row["timestamp_ns"]): float(row["detect_ms"])
+            for row in csv.DictReader(file)
+        }
+    return list(times.values())
 
 
 def overlap(a: np.ndarray, b: np.ndarray) -> float:
@@ -188,6 +199,14 @@ def main() -> None:
     print(f"The detector never finds {len(never)} of them, even with every picture.")
     print(f"{len(new)} of the others appear after the recording starts.")
 
+    detect_ms = load_detect_times(args.boxes)
+    planned_ms, reserve_ms = plan(detect_ms, len(drive.cameras))
+    print(
+        f"Detection took a median of {median(detect_ms):.2f} ms and at most "
+        f"{max(detect_ms):.2f} ms. Planned time per frame: {planned_ms:.1f} ms. "
+        f"Reserve: {reserve_ms:.1f} ms."
+    )
+
     # By the camera that could see each object first, then by type.
     groups = {
         "first ahead": [n for n, pictures in sightings.items() if pictures[0][0] == 0],
@@ -204,7 +223,7 @@ def main() -> None:
         {n: follow(sightings[n], instant) for n in sightings}
     ]
     for seed in range(1, args.runs + 1):
-        for policy, report in replay(drive, load_times(), args.limit, seed=seed).items():
+        for policy, report in replay(drive, detect_ms, args.limit, seed=seed).items():
             runs[policy].append({n: follow(sightings[n], report) for n in sightings})
     for policy, results in runs.items():
         print_policy(policy, results, groups, new)

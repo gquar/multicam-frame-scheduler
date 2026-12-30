@@ -27,12 +27,12 @@ def test_saves_every_picture_even_with_nothing_in_it(tmp_path):
     pictures = find_pictures(tmp_path)
     assert [path.stem for path in pictures] == ["100", "50"]  # not the stereo camera
     rows, times_ms = detect_all(FindsRed(), pictures, wait=lambda: None)
+    first, second = (f"{ms:.3f}" for ms in times_ms)
     assert rows == [
-        ["ring_front_center", "100", "car", "0.900", "1.0", "2.0", "3.0", "4.2"],
-        ["ring_front_center", "50", "", "", "", "", "", ""],
+        ["ring_front_center", "100", first, "car", "0.900", "1.0", "2.0", "3.0", "4.2"],
+        ["ring_front_center", "50", second, "", "", "", "", "", ""],
     ]
     assert all(len(row) == len(COLUMNS) for row in rows)
-    assert len(times_ms) == 2
 
 
 def test_an_empty_folder_is_an_error(tmp_path):

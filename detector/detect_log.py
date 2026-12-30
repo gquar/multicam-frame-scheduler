@@ -2,8 +2,8 @@
 
     python detector/detect_log.py LOG boxes.csv [--every 1]
 
-LOG is the folder of one log. With the boxes saved, scheduling policies can be
-compared without a GPU: see simulator/object_delay.py.
+LOG is the folder of one log. With the boxes and the time each picture took saved,
+scheduling policies can be compared without a GPU: see simulator/object_delay.py.
 """
 
 from __future__ import annotations
@@ -20,7 +20,9 @@ from detectors import CANDIDATES
 from PIL import Image
 
 MODEL = "rtdetrv2-s"  # see decision 5
-COLUMNS = ["camera", "timestamp_ns", "name", "score", "left", "top", "right", "bottom"]
+SIDES = ["left", "top", "right", "bottom"]
+COLUMNS = ["camera", "timestamp_ns", "detect_ms", "name", "score", *SIDES]
+WARMUPS = 20  # untimed runs, because the first ones include one-time setup
 
 
 def find_pictures(log: Path) -> list[Path]:
@@ -31,23 +33,31 @@ def find_pictures(log: Path) -> list[Path]:
     return pictures
 
 
+def read(path: Path) -> torch.Tensor:
+    with Image.open(path) as image:
+        return torch.from_numpy(np.array(image.convert("RGB")))
+
+
 def detect_all(detector, pictures: list[Path], wait) -> tuple[list[list], list[float]]:
     """Return one row per box, and the time each picture took in ms.
 
     A picture with nothing in it gets one row with an empty name, so that it can
     be told apart from a picture that was never processed.
     """
+    first = read(pictures[0])
+    for _ in range(WARMUPS):
+        detector.detect(first)
+
     rows, times_ms = [], []
     for path in pictures:
-        with Image.open(path) as image:
-            frame = torch.from_numpy(np.array(image.convert("RGB")))
+        frame = read(path)
         wait()
         start = time.perf_counter()
         found = detector.detect(frame)
         wait()
         times_ms.append((time.perf_counter() - start) * 1000)
 
-        picture = [path.parent.name, path.stem]
+        picture = [path.parent.name, path.stem, f"{times_ms[-1]:.3f}"]
         for name, score, box in zip(found.names, found.scores.tolist(), found.boxes.tolist()):
             rows.append([*picture, name, f"{score:.3f}", *(f"{side:.1f}" for side in box)])
         if not found.names:
@@ -80,10 +90,9 @@ def main() -> None:
 
     boxes = sum(row[2] != "" for row in rows)
     print(f"{boxes} boxes saved to {args.output}")
-    settled = times_ms[20:] or times_ms  # the first ones include one-time setup
     print(
-        f"time per picture at full size: median {percentile(settled, 50):.2f} ms, "
-        f"p99 {percentile(settled, 99):.2f} ms, max {max(settled):.2f} ms"
+        f"time per picture at full size: median {percentile(times_ms, 50):.2f} ms, "
+        f"p99 {percentile(times_ms, 99):.2f} ms, max {max(times_ms):.2f} ms"
     )
 
 
