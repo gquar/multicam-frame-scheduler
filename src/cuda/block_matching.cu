@@ -13,6 +13,7 @@
 #include "../validate.hpp"
 #include "mfs/block_matching.hpp"
 #include "mfs/sad.hpp"
+#include "mfs/shrink.hpp"
 
 namespace mfs {
 
@@ -316,6 +317,29 @@ __global__ void match_blocks_packed_kernel(const std::uint8_t* previous,
     }
 }
 
+// Shrinks a frame like shrink_cpu, with one thread per new pixel. full_width is the
+// width of the original frame, and small_width x small_height the size of the new one.
+__global__ void shrink_kernel(const std::uint8_t* full, int full_width, int factor,
+                              std::uint8_t* small, int small_width, int small_height) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= small_width * small_height) {
+        return;  // the last thread block can have threads to spare
+    }
+    // the top-left corner of this thread's square in the original frame
+    int full_x = i % small_width * factor;
+    int full_y = i / small_width * factor;
+
+    std::uint32_t sum = 0;
+    for (int row = 0; row < factor; row++) {
+        for (int col = 0; col < factor; col++) {
+            sum += full[(full_y + row) * full_width + (full_x + col)];
+        }
+    }
+    // adding half of count first rounds to the nearest
+    std::uint32_t count = factor * factor;
+    small[i] = static_cast<std::uint8_t>((sum + count / 2) / count);
+}
+
 // Lists the motion numbers in tie-rule order: shortest motion first, then
 // smallest dy, then smallest dx.
 std::vector<int> motions_in_tie_order() {
@@ -445,6 +469,9 @@ public:
               "copy a frame");
         timer.end_step(&CudaTimings::copy_in_ms);
     }
+
+    // The current slot, for filling it with a frame that is already on the GPU.
+    std::uint8_t* current_slot() const { return gpu_current_.get(); }
 
     // Makes the current frame the previous one. Only the pointers change places, so
     // no pixels are copied. The next copy_in overwrites the older frame.
@@ -593,6 +620,85 @@ std::optional<MotionField> CudaMotionEstimator::add_frame(const Frame& frame) {
 
 std::optional<MotionField> CudaMotionEstimator::add_frame_timed(const Frame& frame,
                                                                 CudaTimings& timings) {
+    return state_->add_frame(frame, &timings);
+}
+
+class CudaShrunkMotionEstimator::State {
+public:
+    State(int width, int height, int factor, CudaVersion version, StepTimer timer)
+        : width_(width),
+          height_(height),
+          factor_(factor),
+          matcher_(shrunken_side(width, factor), shrunken_side(height, factor), version, timer) {
+        gpu_full_.reserve(static_cast<std::size_t>(width) * height,
+                          "reserve memory for the full-size frame");
+    }
+
+    std::optional<MotionField> add_frame(const Frame& frame, ShrinkTimings* timings) {
+        validate_frame(frame, width_, height_);
+
+        CudaTimings shrink_steps;
+        StepTimer shrink_timer(timings == nullptr ? nullptr : &shrink_steps);
+        check(cudaMemcpy(gpu_full_.get(), frame.pixels.data(), frame.pixels.size(),
+                         cudaMemcpyHostToDevice),
+              "copy a full-size frame");
+        shrink_timer.end_step(&CudaTimings::copy_in_ms);
+        start_shrinking();
+        shrink_timer.end_step(&CudaTimings::kernel_ms);
+
+        // Work on the GPU runs in the order it was started, so without the timer
+        // the matching kernel still waits for the shrunken frame.
+        StepTimer motion_timer(timings == nullptr ? nullptr : &timings->motion);
+        std::optional<MotionField> field;
+        if (has_previous_) {
+            field = matcher_.match(motion_timer);
+        }
+        if (timings != nullptr) {
+            timings->shrink_ms = shrink_steps.kernel_ms;
+            timings->motion.copy_in_ms = shrink_steps.copy_in_ms;
+        }
+        // Last, so that a failure above leaves the previous frame in place.
+        matcher_.keep_as_previous();
+        has_previous_ = true;
+        return field;
+    }
+
+private:
+    void start_shrinking() {
+        const int pixels = matcher_.width() * matcher_.height();
+        const int block_count = (pixels + kThreadsPerBlock - 1) / kThreadsPerBlock;  // rounds up
+        shrink_kernel<<<block_count, kThreadsPerBlock>>>(gpu_full_.get(), width_, factor_,
+                                                         matcher_.current_slot(), matcher_.width(),
+                                                         matcher_.height());
+        check(cudaGetLastError(), "start the shrinking kernel");
+    }
+
+    int width_;
+    int height_;
+    int factor_;
+    BlockMatcher matcher_;
+    GpuArray<std::uint8_t> gpu_full_;
+    bool has_previous_ = false;
+};
+
+CudaShrunkMotionEstimator::CudaShrunkMotionEstimator(int width, int height, int factor,
+                                                     CudaVersion version) {
+    validate_shrink(width, height, factor);
+    state_ = std::make_unique<State>(width, height, factor, version, StepTimer(nullptr));
+}
+
+CudaShrunkMotionEstimator::~CudaShrunkMotionEstimator() = default;
+CudaShrunkMotionEstimator::CudaShrunkMotionEstimator(CudaShrunkMotionEstimator&& other) noexcept =
+    default;
+CudaShrunkMotionEstimator& CudaShrunkMotionEstimator::operator=(
+    CudaShrunkMotionEstimator&& other) noexcept = default;
+
+std::optional<MotionField> CudaShrunkMotionEstimator::add_frame(const Frame& frame) {
+    return state_->add_frame(frame, nullptr);
+}
+
+std::optional<MotionField> CudaShrunkMotionEstimator::add_frame_timed(const Frame& frame,
+                                                                      ShrinkTimings& timings) {
     return state_->add_frame(frame, &timings);
 }
 

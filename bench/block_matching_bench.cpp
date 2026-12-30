@@ -4,42 +4,24 @@
 // and from the GPU, so they are not kernel times. The step-by-step lines after it
 // show how that time is divided.
 
-#include <algorithm>
-#include <chrono>
-#include <cstddef>
 #include <cstdio>
 #include <exception>
 #include <vector>
 
 #include "../tests/synthetic_frames.hpp"
 #include "mfs/block_matching.hpp"
+#include "timing.hpp"
 
 namespace {
+
+using mfs::bench::print_times;
+using mfs::bench::time_once_ms;
 
 // The frame pair that every version is timed on.
 struct FramePair {
     mfs::Frame previous = mfs::testing::make_noise(1280, 720, 1);
     mfs::Frame current = mfs::testing::shift(previous, 5, 3, 2);
 };
-
-// Runs match() once and returns how long it took.
-template <typename Match>
-double time_once_ms(Match match) {
-    const auto start = std::chrono::steady_clock::now();
-    const mfs::MotionField field = match();
-    const auto stop = std::chrono::steady_clock::now();
-    if (field.vectors.empty()) {
-        std::fprintf(stderr, "warning: empty result\n");
-    }
-    return std::chrono::duration<double, std::milli>(stop - start).count();
-}
-
-void print_times(const char* name, std::vector<double> times) {
-    std::sort(times.begin(), times.end());
-    const std::size_t last = times.size() - 1;
-    std::printf("%-11s runs=%zu  median=%.3f ms  p95=%.3f ms  max=%.3f ms\n", name, times.size(),
-                times[last / 2], times[last * 95 / 100], times[last]);
-}
 
 void report_cpu(const FramePair& frames, int warmups, int runs) {
     std::vector<double> times;
@@ -66,8 +48,7 @@ double median_step(const std::vector<mfs::CudaTimings>& timings, double mfs::Cud
     for (const mfs::CudaTimings& timing : timings) {
         values.push_back(timing.*step);
     }
-    std::sort(values.begin(), values.end());
-    return values[(values.size() - 1) / 2];
+    return mfs::bench::median(values);
 }
 
 // Alternates between the versions, so that a change in the GPU's clock speed
