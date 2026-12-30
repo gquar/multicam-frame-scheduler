@@ -8,6 +8,12 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "MFS_SANITIZE": "ON" }
     },
     {
+      "name": "cpu-threads",
+      "displayName": "CPU only, with checks for data races",
+      "binaryDir": "${sourceDir}/build/cpu-threads",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "MFS_SANITIZE_THREADS": "ON" }
+    },
+    {
       "name": "cpu-release",
       "displayName": "CPU only, optimized (for benchmarks)",
       "binaryDir": "${sourceDir}/build/cpu-release",
@@ -26,11 +32,13 @@
   ],
   "buildPresets": [
     { "name": "cpu", "configurePreset": "cpu" },
+    { "name": "cpu-threads", "configurePreset": "cpu-threads" },
     { "name": "cpu-release", "configurePreset": "cpu-release" },
     { "name": "cuda", "configurePreset": "cuda" }
   ],
   "testPresets": [
     { "name": "cpu", "configurePreset": "cpu", "output": { "outputOnFailure": true } },
+    { "name": "cpu-threads", "configurePreset": "cpu-threads", "output": { "outputOnFailure": true } },
     { "name": "cpu-release", "configurePreset": "cpu-release", "output": { "outputOnFailure": true } },
     { "name": "cuda", "configurePreset": "cuda", "output": { "outputOnFailure": true } }
   ]

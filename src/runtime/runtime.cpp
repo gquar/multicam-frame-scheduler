@@ -1,0 +1,130 @@
+#include "mfs/runtime.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <stdexcept>
+#include <thread>
+#include <utility>
+
+namespace mfs {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;  // never jumps, unlike the time of day
+
+class LiveRun {
+public:
+    LiveRun(const std::vector<std::vector<double>>& frames_ms, std::vector<CameraState> cameras,
+            std::optional<Plan> plan)
+        : frames_ms_(frames_ms),
+          scheduler_(std::move(cameras), plan),
+          running_cameras_(static_cast<int>(frames_ms.size())) {}
+
+    LiveRun(const LiveRun&) = delete;
+    LiveRun& operator=(const LiveRun&) = delete;
+
+    // Also runs when the detector throws, so no thread is left behind.
+    ~LiveRun() {
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            stopping_ = true;
+        }
+        stop_.notify_all();
+        for (std::thread& thread : threads_) {
+            thread.join();
+        }
+    }
+
+    LiveReport run(const Detector& detector) {
+        for (int camera = 0; camera < static_cast<int>(frames_ms_.size()); camera++) {
+            threads_.emplace_back([this, camera] { deliver_frames(camera); });
+        }
+
+        std::unique_lock<std::mutex> lock(mutex_);
+        double free_since_ms = 0;
+        while (true) {
+            work_.wait(lock, [this] { return scheduler_.has_waiting() || running_cameras_ == 0; });
+            const double started_ms = now_ms();
+            std::optional<Decision> decision = scheduler_.next(started_ms);
+            if (!decision.has_value()) {
+                break;  // the cameras are done and nothing is waiting
+            }
+            LiveResult result;
+            result.frame = {decision->chosen, *decision->cameras[decision->chosen].newest_ms};
+            result.started_ms = started_ms;
+            result.handover_ms = started_ms - std::max(free_since_ms, waiting_since_ms_);
+            report_.decisions.push_back(std::move(*decision));
+            const int new_frames = std::exchange(new_frames_, 0);
+
+            // Cameras must be able to deliver frames while the detector is busy.
+            lock.unlock();
+            detector(result.frame, new_frames);
+            lock.lock();
+
+            result.finished_ms = free_since_ms = now_ms();
+            scheduler_.finished(result.frame.camera, result.finished_ms);
+            report_.results.push_back(result);
+        }
+        report_.skipped = scheduler_.skipped();
+        return std::move(report_);
+    }
+
+private:
+    double now_ms() const {
+        return std::chrono::duration<double, std::milli>(Clock::now() - start_).count();
+    }
+
+    void deliver_frames(int camera) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        for (const double captured_ms : frames_ms_[camera]) {
+            const auto due = start_ + std::chrono::duration_cast<Clock::duration>(
+                                          std::chrono::duration<double, std::milli>(captured_ms));
+            // Waiting gives up the lock. Returns true if the run was stopped.
+            if (stop_.wait_until(lock, due, [this] { return stopping_; })) {
+                return;
+            }
+            const double arrived_ms = now_ms();
+            if (!scheduler_.has_waiting()) {
+                waiting_since_ms_ = arrived_ms;
+            }
+            scheduler_.add_frame({camera, captured_ms});
+            report_.produced++;
+            report_.delivery_ms.push_back(arrived_ms - captured_ms);
+            new_frames_++;
+            work_.notify_one();
+        }
+        running_cameras_--;
+        work_.notify_one();
+    }
+
+    const std::vector<std::vector<double>>& frames_ms_;
+    const Clock::time_point start_ = Clock::now();
+
+    std::mutex mutex_;              // protects everything below
+    std::condition_variable work_;  // a frame arrived, or a camera is done
+    std::condition_variable stop_;
+    Scheduler scheduler_;
+    LiveReport report_;
+    int running_cameras_;
+    int new_frames_ = 0;
+    double waiting_since_ms_ = 0;
+    bool stopping_ = false;
+
+    std::vector<std::thread> threads_;
+};
+
+}  // namespace
+
+LiveReport run_live(const std::vector<std::vector<double>>& frames_ms,
+                    std::vector<CameraState> cameras, std::optional<Plan> plan,
+                    const Detector& detector) {
+    if (frames_ms.size() != cameras.size()) {
+        throw std::invalid_argument("every camera needs its frame times and its state");
+    }
+    LiveRun live(frames_ms, std::move(cameras), plan);
+    return live.run(detector);
+}
+
+}  // namespace mfs
