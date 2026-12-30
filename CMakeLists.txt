@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.21)
 project(multicam_frame_scheduler LANGUAGES CXX)
 
 option(MFS_ENABLE_CUDA "Build the CUDA version (needs the NVIDIA CUDA toolkit)" OFF)
+option(MFS_ENABLE_TORCH "Build the live program with the real detector" OFF)
+file(GLOB MFS_FOUND_TORCH "${CMAKE_SOURCE_DIR}/.venv/lib/python3*/site-packages/torch")
+set(MFS_TORCH_DIR "${MFS_FOUND_TORCH}" CACHE PATH "The torch folder inside a Python environment")
 option(MFS_SANITIZE "Stop on memory errors and undefined behavior (slower)" OFF)
 option(MFS_SANITIZE_THREADS "Stop on data races (slower, not with MFS_SANITIZE)" OFF)
 
@@ -33,6 +36,29 @@ if(MFS_ENABLE_CUDA)
   enable_language(CUDA)
   target_sources(mfs PRIVATE src/cuda/block_matching.cu)
   target_compile_definitions(mfs PUBLIC MFS_ENABLE_CUDA)
+endif()
+
+if(MFS_ENABLE_TORCH)
+  # PyTorch's own CMake files want the CUDA toolkit that it was built with. Linking its
+  # libraries directly avoids that, since only their C++ interface is used here.
+  find_library(MFS_TORCH_CPU torch_cpu PATHS ${MFS_TORCH_DIR}/lib NO_DEFAULT_PATH REQUIRED)
+  find_library(MFS_C10 c10 PATHS ${MFS_TORCH_DIR}/lib NO_DEFAULT_PATH REQUIRED)
+  find_library(MFS_TORCH_CUDA torch_cuda PATHS ${MFS_TORCH_DIR}/lib NO_DEFAULT_PATH)
+  add_library(mfs_torch src/torch/detector.cpp)
+  target_compile_features(mfs_torch PUBLIC cxx_std_20) # PyTorch's headers need it
+  target_include_directories(mfs_torch SYSTEM PRIVATE ${MFS_TORCH_DIR}/include)
+  target_link_libraries(mfs_torch PUBLIC mfs ${MFS_TORCH_CPU} ${MFS_C10})
+  if(MFS_TORCH_CUDA)
+    # Nothing here calls it by name, so the linker would leave it out. PyTorch also
+    # brings its own CUDA runtime, which must not mix with the one inside mfs, so the
+    # symbols from static libraries stay hidden.
+    target_link_options(mfs_torch PUBLIC "LINKER:--allow-shlib-undefined"
+      "LINKER:--no-as-needed" "LINKER:--exclude-libs,ALL")
+    target_link_libraries(mfs_torch PUBLIC ${MFS_TORCH_CUDA})
+  endif()
+  add_executable(mfs_live_gpu apps/live_gpu.cpp)
+  target_link_libraries(mfs_live_gpu PRIVATE mfs_torch)
+  target_compile_options(mfs_live_gpu PRIVATE -Wall -Wextra)
 endif()
 
 include(FetchContent)

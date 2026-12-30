@@ -87,10 +87,11 @@ TEST(Runtime, AccountsForEveryFrame) {
     }
     int new_frames_seen = 0;
     const LiveReport report =
-        run_live(frames_ms, make_cameras(4), Plan{3, 1}, [&](const FrameInfo&, int new_frames) {
-            new_frames_seen += new_frames;
-            work_for_ms(3);
-        });
+        run_live(frames_ms, make_cameras(4), Plan{3, 1},
+                 [&](const FrameInfo&, const std::vector<FrameInfo>& new_frames) {
+                     new_frames_seen += static_cast<int>(new_frames.size());
+                     work_for_ms(3);
+                 });
     EXPECT_EQ(report.produced, 200);
     EXPECT_EQ(new_frames_seen, 200);
     EXPECT_GT(report.skipped, 0);
