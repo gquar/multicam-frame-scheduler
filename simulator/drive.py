@@ -15,6 +15,7 @@ from bisect import bisect_right
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from compare import MOTION_MS
 from scheduler import Situation
 
 # The camera facing forward comes first in each list.
@@ -35,6 +36,10 @@ ARGOVERSE_CAMERAS = [
     "ring_rear_left",
     "ring_rear_right",
 ]
+
+# Argoverse pictures are about 2048x1550, so motion is estimated on ones shrunk to
+# half that. This is the slowest round's median, including the shrinking.
+SHRUNK_MOTION_MS = 0.482
 
 # The recorded signal follows the blinking bulb, so it drops to 0 between blinks.
 # Treat a signal as on until it has been dark for this long.
@@ -62,6 +67,7 @@ class Drive:
     period_ms: float  # the usual time between a camera's frames
     left: TurnSignal = TurnSignal([])
     right: TurnSignal = TurnSignal([])
+    motion_ms: float = MOTION_MS  # to estimate motion in one frame
 
     @property
     def duration_ms(self) -> float:
@@ -144,4 +150,5 @@ def load_argoverse(log: Path) -> Drive:
         cameras=ARGOVERSE_CAMERAS,
         period_ms=1000 / 20,
         frames_ms=[[(time - start_ns) / 1e6 for time in times] for times in times_ns],
+        motion_ms=SHRUNK_MOTION_MS,
     )

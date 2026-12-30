@@ -8,12 +8,14 @@
 #include <utility>
 #include <vector>
 
+#include "compare_fields.hpp"
 #include "mfs/sad.hpp"
 #include "synthetic_frames.hpp"
 
 namespace mfs {
 namespace {
 
+using testing::expect_same;
 using testing::make_noise;
 using testing::make_stripes;
 using testing::shift;
@@ -149,18 +151,6 @@ TEST(BlockMatchingCpu, MotionBeyondTheRangeStaysLegal) {
 }
 
 #if defined(MFS_ENABLE_CUDA)
-
-void expect_same(const MotionField& expected, const MotionField& actual) {
-    ASSERT_EQ(actual.blocks_x, expected.blocks_x);
-    ASSERT_EQ(actual.blocks_y, expected.blocks_y);
-    ASSERT_EQ(actual.vectors.size(), expected.vectors.size());
-    for (std::size_t i = 0; i < expected.vectors.size(); ++i) {
-        SCOPED_TRACE(::testing::Message() << "block " << i);
-        EXPECT_EQ(actual.vectors[i].dx, expected.vectors[i].dx);
-        EXPECT_EQ(actual.vectors[i].dy, expected.vectors[i].dy);
-        EXPECT_EQ(actual.vectors[i].score, expected.vectors[i].score);
-    }
-}
 
 // Every test below runs once for each CUDA version.
 class BlockMatchingCuda : public ::testing::TestWithParam<CudaVersion> {};

@@ -17,13 +17,13 @@ import csv
 from dataclasses import replace
 from pathlib import Path
 
-from compare import MOTION_MS
 from drive import Drive, TurnSignal, load_argoverse, load_nuscenes
 from policies import NewestFrameFirst, UrgentFirst
 from scheduler import Alert, SilenceAlarm
 from simulation import RecordedCamera, Report, measured_gpu_ms, simulate
 
-TIMES = Path(__file__).with_name("rtdetrv2_s_times.csv")
+TIMES = Path(__file__).with_name("rtdetrv2_s_times.csv")  # 1280x720 pictures
+FULL_SIZE_TIMES = Path(__file__).with_name("rtdetrv2_s_full_size_times.csv")  # Argoverse's
 
 
 def load_times(path: Path = TIMES) -> list[float]:
@@ -32,14 +32,14 @@ def load_times(path: Path = TIMES) -> list[float]:
         return [float(row["ms"]) for row in csv.DictReader(file)]
 
 
-def plan(detect_ms: list[float], cameras: int) -> tuple[float, float]:
+def plan(detect_ms: list[float], cameras: int, motion_ms: float) -> tuple[float, float]:
     """The time to plan for one frame, and the reserve for one very slow frame.
 
     A usual turn is a median detection plus motion for 2 new frames. The slowest is
     the slowest detection measured plus motion for a new frame from every camera.
     """
-    usual = sorted(detect_ms)[len(detect_ms) // 2] + 2 * MOTION_MS
-    slowest = max(detect_ms) + cameras * MOTION_MS
+    usual = sorted(detect_ms)[len(detect_ms) // 2] + 2 * motion_ms
+    slowest = max(detect_ms) + cameras * motion_ms
     return usual, slowest - usual
 
 
@@ -55,7 +55,7 @@ def replay(
     With signal_limit_ms, also try a shorter limit for a camera while it signals.
     """
     limits = [limit_ms] * len(drive.cameras)
-    planned_ms, reserve_ms = plan(detect_ms, len(drive.cameras))
+    planned_ms, reserve_ms = plan(detect_ms, len(drive.cameras), drive.motion_ms)
     policies = {
         "newest first": NewestFrameFirst(limits),
         "urgent first": UrgentFirst(limits, drive.situations, planned_ms, reserve_ms),
@@ -67,7 +67,7 @@ def replay(
     cameras = [RecordedCamera(times) for times in drive.frames_ms]
     return {
         name: simulate(
-            cameras, policy, measured_gpu_ms(detect_ms, seed), drive.duration_ms, MOTION_MS
+            cameras, policy, measured_gpu_ms(detect_ms, seed), drive.duration_ms, drive.motion_ms
         )
         for name, policy in policies.items()
     }
@@ -158,8 +158,8 @@ def main() -> None:
         drive = drive.silence(camera, float(start_s) * 1000, float(end_s) * 1000)
         print(f"{camera} is made to go silent.")
 
-    detect_ms = load_times()
-    planned_ms, reserve_ms = plan(detect_ms, len(drive.cameras))
+    detect_ms = load_times(TIMES if args.dataset == "nuscenes" else FULL_SIZE_TIMES)
+    planned_ms, reserve_ms = plan(detect_ms, len(drive.cameras), drive.motion_ms)
     frames = sum(len(times) for times in drive.frames_ms)
     seconds = drive.duration_ms / 1000
     print(

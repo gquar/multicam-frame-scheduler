@@ -6,6 +6,7 @@ import replay
 from drive import (
     ARGOVERSE_CAMERAS,
     NUSCENES_CAMERAS,
+    SHRUNK_MOTION_MS,
     Drive,
     TurnSignal,
     load_argoverse,
@@ -119,8 +120,8 @@ def test_loads_argoverse_times_from_the_image_names(tmp_path):
 
 
 def test_plans_with_the_median_and_reserves_for_the_slowest():
-    motion = replay.MOTION_MS
-    planned, reserve = replay.plan([10, 14, 12], cameras=6)
+    motion = 0.5
+    planned, reserve = replay.plan([10, 14, 12], cameras=6, motion_ms=motion)
     assert planned == pytest.approx(12 + 2 * motion)
     assert planned + reserve == pytest.approx(14 + 6 * motion)
 
@@ -129,6 +130,22 @@ def test_measured_times_are_the_ones_reported():
     times = sorted(replay.load_times())
     assert len(times) == 1200
     assert (times[0], times[-1]) == (12.248, 13.957)  # as in decision 5
+
+    full_size = sorted(replay.load_times(replay.FULL_SIZE_TIMES))
+    assert len(full_size) == 2234
+    assert (round(full_size[1117], 2), round(full_size[-1], 2)) == (13.82, 16.96)
+
+
+def test_motion_time_depends_on_the_picture_size(tmp_path):
+    write_log(tmp_path, frames=100)
+    drive = load_argoverse(tmp_path)
+    assert drive.motion_ms == SHRUNK_MOTION_MS
+    heavier = replace(drive, motion_ms=2.0)
+    usual, slow = (
+        len(replay.replay(each, [12.6], limit_ms=150)["newest first"].results)
+        for each in (drive, heavier)
+    )
+    assert slow < usual
 
 
 def test_urgency_helps_the_front_camera_only_when_overloaded(tmp_path):
@@ -217,7 +234,7 @@ def test_a_camera_that_returns_is_served_within_two_turns(tmp_path):
     back_ms = next(t for t in drive.frames_ms[6] if t >= 3000)
     first = next(r for r in report.results if r.frame.camera == 6 and r.finished_ms > back_ms)
     # One turn may already be running. It is the most overdue, so it goes next.
-    assert first.finished_ms - back_ms < 2 * (12.6 + 7 * replay.MOTION_MS)
+    assert first.finished_ms - back_ms < 2 * (12.6 + 7 * drive.motion_ms)
 
 
 def test_the_replay_reports_a_silent_camera(tmp_path, monkeypatch, capsys):

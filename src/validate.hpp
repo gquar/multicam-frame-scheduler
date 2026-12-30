@@ -4,10 +4,11 @@
 #include <stdexcept>
 
 #include "mfs/block_matching.hpp"
+#include "mfs/shrink.hpp"
 
 namespace mfs {
 
-// These enforce the input rules documented in block_matching.hpp.
+// These enforce the input rules documented in block_matching.hpp and shrink.hpp.
 
 inline void validate_size(int width, int height) {
     if (width <= 0 || height <= 0) {
@@ -15,6 +16,15 @@ inline void validate_size(int width, int height) {
     }
     if (width % kBlockSize != 0 || height % kBlockSize != 0) {
         throw std::invalid_argument("frame sides must be divisible by the block size");
+    }
+}
+
+inline void validate_shrink(int width, int height, int factor) {
+    if (factor < 1 || factor > kMaxShrink) {
+        throw std::invalid_argument("frames can't be shrunk by this factor");
+    }
+    if (shrunken_side(width, factor) <= 0 || shrunken_side(height, factor) <= 0) {
+        throw std::invalid_argument("the shrunken frame would not have a whole block");
     }
 }
 

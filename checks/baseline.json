@@ -1,0 +1,31 @@
+{
+  "normal": {
+    "front results per second": 20.02,
+    "front reaction, average ms": 46.495,
+    "slowest reaction, any camera, ms": 193.24,
+    "late results": 0,
+    "false alarms": 0
+  },
+  "uneven frames": {
+    "front results per second": 20.007,
+    "front reaction, average ms": 48.121,
+    "slowest reaction, any camera, ms": 212.805,
+    "late results": 0,
+    "false alarms": 0
+  },
+  "silent camera": {
+    "alert raised after, ms": 155.0,
+    "alerts": 1,
+    "front results per second meanwhile": 20.0,
+    "late results, other cameras": 0,
+    "first result after coming back, ms": 15.921
+  },
+  "one slow frame": {
+    "late results": 7,
+    "late results after that": 0
+  },
+  "slow GPU": {
+    "longest time between results, ms": 209.689,
+    "late results from 0.5 s after it ends": 0
+  }
+}
