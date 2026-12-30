@@ -17,6 +17,7 @@ from detect_log import MODEL
 from detectors import CANDIDATES, TransformerDetector
 
 LARGEST_DIFFERENCE = 0.01  # in scores before the sigmoid, and in shares of the picture
+MAX_UNMATCHED = 0.01  # share of the candidates
 
 
 class RawOutput(torch.nn.Module):
@@ -31,8 +32,21 @@ class RawOutput(torch.nn.Module):
         return output.logits, output.pred_boxes
 
 
-def export(package: Path, device: str) -> float:
-    """Write the package. Returns the largest difference from the original's output."""
+def differences(
+    expected: tuple[torch.Tensor, torch.Tensor], actual: tuple[torch.Tensor, torch.Tensor]
+) -> torch.Tensor:
+    """How far each candidate object is from the most similar one in the other output.
+
+    Goes both ways. The order is ignored: the model sorts its candidates by score, so
+    rounding can swap two that are almost equal, and can replace the last few.
+    """
+    a, b = (torch.cat([scores[0], boxes[0]], dim=1) for scores, boxes in (expected, actual))
+    distances = (a[:, None] - b[None]).abs().amax(dim=2)
+    return torch.cat([distances.amin(dim=1), distances.amin(dim=0)])
+
+
+def export(package: Path, device: str) -> torch.Tensor:
+    """Write the package. Returns its differences from the original on a new picture."""
     model = RawOutput(CANDIDATES[MODEL].load(device)._model).eval()
     size = TransformerDetector.SIZE
     generator = torch.Generator().manual_seed(1)
@@ -42,9 +56,8 @@ def export(package: Path, device: str) -> float:
     with torch.no_grad():
         program = torch.export.export(model, (example,))
         torch._inductor.aoti_compile_and_package(program, package_path=str(package))
-        expected = model(other)
         actual = torch._inductor.aoti_load_package(str(package))(other)
-    return max((a - b).abs().max().item() for a, b in zip(expected, actual, strict=True))
+        return differences(model(other), actual)
 
 
 def main() -> None:
@@ -52,10 +65,15 @@ def main() -> None:
     parser.add_argument("package", type=Path)
     args = parser.parse_args()
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    difference = export(args.package, device)
-    print(f"{MODEL} for {device}: differs from the original by at most {difference:.2g}")
-    if difference > LARGEST_DIFFERENCE:
-        raise SystemExit("that is too much")
+    found = export(args.package, device)
+    unmatched = (~(found <= LARGEST_DIFFERENCE)).sum().item()  # also counts NaN
+    print(
+        f"{MODEL} for {device}, compared with the original: usual difference"
+        f" {found.median().item():.2g}, largest {found.max().item():.2g},"
+        f" {unmatched} of {len(found)} candidates over {LARGEST_DIFFERENCE}"
+    )
+    if unmatched > MAX_UNMATCHED * len(found):
+        raise SystemExit("that is too many")
 
 
 if __name__ == "__main__":
