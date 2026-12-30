@@ -35,3 +35,6 @@ for round in 1 2 3; do
     nvidia-smi --query-gpu=clocks.sm,power.draw,temperature.gpu --format=csv,noheader || true
     ./build/cuda/mfs_bench
 done
+
+echo "== compared with the baseline (the job fails if it is slower)"
+python3 checks/check_benchmark.py "mfs-bench-$SLURM_JOB_ID.out" --benchmark mfs_bench

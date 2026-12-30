@@ -1,0 +1,10 @@
+{
+  "mfs_bench": {
+    "source": "results/2026-12-28-reusing-gpu-memory.md",
+    "median_ms": {"cuda packed": 0.646, "cuda reused": 0.383}
+  },
+  "mfs_shrink_bench": {
+    "source": "results/2026-12-30-shrinking-frames.md",
+    "median_ms": {"1280x720": 0.382, "full size": 1.167, "gpu shrink": 0.479}
+  }
+}

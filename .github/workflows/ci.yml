@@ -86,3 +86,19 @@ jobs:
         run: |
           docker compose run --rm --no-deps report status | tee status.txt
           grep "0 waiting, 0 running, 36 done, 0 failed" status.txt
+
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check the scheduler under faults
+        run: python checks/scenarios.py
+      - name: Check that a 20% slower GPU would be caught
+        run: "! python checks/scenarios.py --slowdown 1.2"
+      - name: Test the checks
+        run: |
+          pip install pytest==9.2.0
+          pytest checks
