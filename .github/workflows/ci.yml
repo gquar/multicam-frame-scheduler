@@ -33,7 +33,7 @@ jobs:
           python-version: "3.13"
       - name: Test
         run: |
-          pip install pytest==9.2.0
+          pip install pytest==9.2.0 -r simulator/requirements.txt
           pytest simulator
 
   detector:

@@ -33,10 +33,10 @@ cmake --build --preset cpu
 ctest --preset cpu
 ```
 
-The scheduling simulator needs only Python 3.10 or newer and pytest:
+The scheduling simulator needs Python 3.10 or newer:
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install pytest
+python3 -m venv .venv && .venv/bin/pip install pytest -r simulator/requirements.txt
 .venv/bin/pytest simulator
 .venv/bin/python simulator/compare.py    # compares the scheduling policies on one trip
 ```
@@ -55,6 +55,13 @@ The detector comparison needs PyTorch and a folder of driving images, which are 
 .venv/bin/pip install -r detector/requirements.txt
 .venv/bin/pytest detector --weights    # downloads the model weights
 .venv/bin/python detector/benchmark.py path/to/images
+```
+
+To see which labeled objects each policy sees late, run the detector once on every picture of an Argoverse 2 log, then replay the policies on what it found:
+
+```bash
+.venv/bin/python detector/detect_log.py path/to/log boxes.csv
+.venv/bin/python simulator/object_delay.py path/to/log boxes.csv
 ```
 
 The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatch](scripts/adroit/gpu_test.sbatch) shows how to build and test it on a Slurm cluster, and [gpu_bench.sbatch](scripts/adroit/gpu_bench.sbatch) times it.
