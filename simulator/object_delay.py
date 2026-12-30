@@ -200,7 +200,7 @@ def main() -> None:
     print(f"{len(new)} of the others appear after the recording starts.")
 
     detect_ms = load_detect_times(args.boxes)
-    planned_ms, reserve_ms = plan(detect_ms, len(drive.cameras))
+    planned_ms, reserve_ms = plan(detect_ms, len(drive.cameras), drive.motion_ms)
     print(
         f"Detection took a median of {median(detect_ms):.2f} ms and at most "
         f"{max(detect_ms):.2f} ms. Planned time per frame: {planned_ms:.1f} ms. "

@@ -18,8 +18,8 @@ A vehicle's cameras can produce more frames than its GPU can analyze. If every f
 |---|---|
 | Test images and block-matching tests | All pass, including the CUDA tests on an A100 |
 | Block matching on the CPU (reference) | Working |
-| Block matching in CUDA | Three versions working and timed; [comparing four pixels at a time](results/2026-12-28-four-pixels-at-a-time.md) made the kernel 4 times faster, and [reusing GPU memory](results/2026-12-28-reusing-gpu-memory.md) made the whole call another 1.7 times faster |
-| Scheduling policies | Four policies compared in a [simulator](simulator/simulation.py) with made-up GPU times, and replayed on real drives with measured detection times; not yet connected to a GPU |
+| Block matching in CUDA | Three versions working and timed; [comparing four pixels at a time](results/2026-12-28-four-pixels-at-a-time.md) made the kernel 4 times faster, and [reusing GPU memory](results/2026-12-28-reusing-gpu-memory.md) made the whole call another 1.7 times faster. Larger frames are [shrunk on the GPU first](results/2026-12-30-shrinking-frames.md) |
+| Scheduling policies | Four policies compared in a [simulator](simulator/simulation.py) with made-up GPU times, and replayed on real drives with measured detection times; not yet connected to a GPU. On one drive, giving urgent cameras more turns [showed new objects ahead after 22 ms instead of 113](results/2026-12-30-when-objects-are-seen.md) |
 | Detection model | [Five pretrained models](detector/detectors.py) timed on an A100 slice; [RT-DETRv2-S was chosen](results/2026-12-29-choosing-a-detector.md) at about 12.6 ms per frame |
 | Connecting the parts, camera networking | Planned |
 
@@ -73,6 +73,8 @@ The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatc
 - [How the scheduler chooses frames](docs/decisions/0003-scheduler-rules.md)
 - [Reusing GPU memory between frames](docs/decisions/0004-reuse-gpu-memory.md)
 - [Choosing an object detector](docs/decisions/0005-choosing-a-detector.md)
+- [Judging the scheduler by real objects](docs/decisions/0006-judging-by-real-objects.md)
+- [Shrinking frames before motion estimation](docs/decisions/0007-shrinking-frames.md)
 
 ## License
 
