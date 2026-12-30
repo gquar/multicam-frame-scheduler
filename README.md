@@ -23,7 +23,8 @@ A vehicle's cameras can produce more frames than its GPU can analyze. If every f
 | Detection model | [Five pretrained models](detector/detectors.py) timed on an A100 slice; [RT-DETRv2-S was chosen](results/2026-12-29-choosing-a-detector.md) at about 12.6 ms per frame |
 | Evaluation pipeline | [Many workers](pipeline/worker.py) share a job queue in PostgreSQL; [killing workers partway](results/2026-12-30-evaluation-pipeline.md) loses and repeats no results. Runs on one computer so far |
 | Automatic checks | On every push, the scheduler must pass [five situations](checks/scenarios.py), such as a dead camera or a slow GPU. [GPU benchmark jobs](checks/check_benchmark.py) fail if they get slower |
-| Connecting the parts, camera networking | Planned |
+| Live scheduler in C++ | [Camera threads](src/runtime/runtime.cpp) and a scheduler that runs in real time and [makes the same choices as the Python one](results/2026-12-30-live-scheduler.md). The detector is a stand-in so far |
+| Connecting the parts on a GPU, camera networking | Planned |
 
 ## Build and test
 
@@ -76,6 +77,13 @@ docker compose down --volumes    # removes everything again
 
 [pipeline/run.py](pipeline/run.py) shows how to run it without Docker.
 
+To run the C++ scheduler in real time and compare it with the simulator (about 35 seconds):
+
+```bash
+cmake --preset cpu-release && cmake --build --preset cpu-release
+.venv/bin/python runtime/live.py    # or add the folder of an Argoverse 2 log
+```
+
 To check the scheduler under faults, against fixed limits and a saved baseline:
 
 ```bash
@@ -96,6 +104,7 @@ The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatc
 - [Shrinking frames before motion estimation](docs/decisions/0007-shrinking-frames.md)
 - [Evaluating policies with many workers](docs/decisions/0008-evaluation-pipeline.md)
 - [Automatic checks for speed and faults](docs/decisions/0009-automatic-checks.md)
+- [Running the scheduler live in C++](docs/decisions/0010-live-scheduler.md)
 
 ## License
 

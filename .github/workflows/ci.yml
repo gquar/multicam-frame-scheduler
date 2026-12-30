@@ -102,3 +102,26 @@ jobs:
         run: |
           pip install pytest==9.2.0
           pytest checks
+
+  runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Test for data races
+        run: |
+          sudo sysctl vm.mmap_rnd_bits=28    # ThreadSanitizer can't start with more
+          cmake --preset cpu-threads
+          cmake --build --preset cpu-threads --parallel
+          ctest --preset cpu-threads
+      - name: Check the C++ scheduler's choices in a live run
+        run: |
+          cmake --preset cpu-release
+          cmake --build --preset cpu-release --parallel --target mfs_live
+          python runtime/live.py --seconds 5
+      - name: Check that the saved decisions match the Python scheduler
+        run: |
+          pip install pytest==9.2.0
+          pytest runtime
