@@ -46,7 +46,11 @@ echo "== tests"
 ctest --preset cuda-torch
 
 echo "== compile the detector for this GPU"
-.venv/bin/python detector/export.py "$model"
+failed=0
+.venv/bin/python detector/export.py "$model" || failed=1  # the live runs still say more
 
 echo "== live runs"
-.venv/bin/python runtime/live_gpu.py "$log" "$model" --seconds 5 --scratch "$pictures"
+.venv/bin/python runtime/live_gpu.py "$log" "$model" --seconds 5 --scratch "$pictures" || failed=1
+
+echo "== $([ "$failed" = 0 ] && echo passed || echo FAILED)"
+exit "$failed"

@@ -1,6 +1,6 @@
 # 11. Running the detector from C++
 
-**Status:** the detector works in C++ and gives the same boxes as the Python version on a CPU. Not measured on a GPU yet.
+**Status:** working on a GPU. [Measured](../../results/2026-12-30-live-gpu.md).
 
 ## Problem
 The live scheduler waited instead of detecting anything. It needs real motion estimation and the real detector, but the detector is a PyTorch model written in Python.
@@ -13,6 +13,8 @@ The live scheduler waited instead of detecting anything. It needs real motion es
 **One thread uses the GPU.** In each turn it estimates motion for every new frame, then detects objects in the frame that the scheduler picked.
 
 **Check the boxes, not only the speed.** After a live run, the Python detector looks at the same pictures. Every clear box needs a partner of the same class, with a score within 0.02 and sides within 2 pixels. At most 1% may lack one, or the run fails.
+
+**Compare the compiled model in full precision.** The GPU normally computes convolutions in TF32, which rounds more. Merged steps then give visible differences even when the model was compiled correctly, so TF32 is turned off for this check only.
 
 ## Alternatives
 - **Call Python from C++:** less code, but Python's lock and memory cleanup could delay a frame at any time.
