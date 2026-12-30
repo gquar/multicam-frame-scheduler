@@ -1,0 +1,49 @@
+# Runs the evaluation pipeline on made-up drives:
+#   docker compose up --build --scale worker=4 --exit-code-from report
+# For real Argoverse 2 logs, set DRIVES to the folder that has them.
+
+x-app: &app
+  build: .
+  environment:
+    DATABASE_URL: postgresql://mfs:mfs@db/mfs  # reachable only from these containers
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: mfs
+      POSTGRES_PASSWORD: mfs
+      POSTGRES_DB: mfs
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mfs -h localhost"]
+      interval: 1s
+      retries: 60
+
+  submit:
+    <<: *app
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        if [ -z "$(ls /drives)" ]; then echo "no drives given, so making some up";
+        python pipeline/run.py make-drives /drives; fi;
+        python pipeline/run.py submit --drives /drives
+    user: root  # to write the made-up drives
+    volumes: ["${DRIVES:-made-up-drives}:/drives"]
+    depends_on:
+      db: {condition: service_healthy}
+
+  worker:
+    <<: *app
+    command: ["work", "--drives", "/drives"]
+    volumes: ["${DRIVES:-made-up-drives}:/drives:ro"]
+    depends_on:
+      submit: {condition: service_completed_successfully}
+
+  report:
+    <<: *app
+    command: ["report"]
+    depends_on:
+      worker: {condition: service_completed_successfully}
+
+volumes:
+  made-up-drives:
