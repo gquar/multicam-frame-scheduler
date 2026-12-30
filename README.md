@@ -19,12 +19,13 @@ A vehicle's cameras can produce more frames than its GPU can analyze. If every f
 | Test images and block-matching tests | All pass, including the CUDA tests on an A100 |
 | Block matching on the CPU (reference) | Working |
 | Block matching in CUDA | Three versions working and timed; [comparing four pixels at a time](results/2026-12-28-four-pixels-at-a-time.md) made the kernel 4 times faster, and [reusing GPU memory](results/2026-12-28-reusing-gpu-memory.md) made the whole call another 1.7 times faster. Larger frames are [shrunk on the GPU first](results/2026-12-30-shrinking-frames.md) |
-| Scheduling policies | Four policies compared in a [simulator](simulator/simulation.py) with made-up GPU times, and replayed on real drives with measured detection times; not yet connected to a GPU. On one drive, giving urgent cameras more turns [showed new objects ahead after 22 ms instead of 113](results/2026-12-30-when-objects-are-seen.md) |
+| Scheduling policies | Four policies compared in a [simulator](simulator/simulation.py) with made-up GPU times, and replayed on real drives with measured detection times. On one drive, giving urgent cameras more turns [showed new objects ahead after 22 ms instead of 113](results/2026-12-30-when-objects-are-seen.md) |
 | Detection model | [Five pretrained models](detector/detectors.py) timed on an A100 slice; [RT-DETRv2-S was chosen](results/2026-12-29-choosing-a-detector.md) at about 12.6 ms per frame |
 | Evaluation pipeline | [Many workers](pipeline/worker.py) share a job queue in PostgreSQL; [killing workers partway](results/2026-12-30-evaluation-pipeline.md) loses and repeats no results. Runs on one computer so far |
 | Automatic checks | On every push, the scheduler must pass [five situations](checks/scenarios.py), such as a dead camera or a slow GPU. [GPU benchmark jobs](checks/check_benchmark.py) fail if they get slower |
-| Live scheduler in C++ | [Camera threads](src/runtime/runtime.cpp) and a scheduler that runs in real time and [makes the same choices as the Python one](results/2026-12-30-live-scheduler.md). Those runs use a stand-in for the detector. The [real one](src/torch/detector.cpp) now runs in C++ too, but is not timed on a GPU yet |
-| Connecting the parts on a GPU, camera networking | Planned |
+| Live scheduler in C++ | [Camera threads](src/runtime/runtime.cpp) and a scheduler that runs in real time and [makes the same choices as the Python one](results/2026-12-30-live-scheduler.md). Those runs used a stand-in for the detector |
+| The whole system on a GPU | Motion estimation, the scheduler and the [detector](src/torch/detector.cpp) run together in C++. On a slice of an A100 they [processed 96 frames per second from 7 recorded cameras](results/2026-12-30-live-gpu.md) with no late results |
+| Motion that changes what is urgent, camera networking | Planned |
 
 ## Build and test
 
@@ -83,6 +84,8 @@ To run the C++ scheduler in real time and compare it with the simulator (about 3
 cmake --preset cpu-release && cmake --build --preset cpu-release
 .venv/bin/python runtime/live.py    # or add the folder of an Argoverse 2 log
 ```
+
+[scripts/adroit/live_gpu.sbatch](scripts/adroit/live_gpu.sbatch) shows how to run the whole system on a GPU, with the real detector.
 
 To check the scheduler under faults, against fixed limits and a saved baseline:
 
