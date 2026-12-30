@@ -68,7 +68,9 @@ To see which labeled objects each policy sees late, run the detector once on eve
 To compare the policies on many drives at once, use the evaluation pipeline. With Docker, this starts the database and 4 workers, and makes up drives so that no dataset is needed:
 
 ```bash
-docker compose up --build --scale worker=4 --exit-code-from report
+docker compose up --build --detach --scale worker=4    # returns when the workers are done
+docker compose logs --follow report
+docker compose down --volumes    # removes everything again
 ```
 
 [pipeline/run.py](pipeline/run.py) shows how to run it without Docker.

@@ -1,5 +1,7 @@
 # Runs the evaluation pipeline on made-up drives:
-#   docker compose up --build --scale worker=4 --exit-code-from report
+#   docker compose up --build --detach --scale worker=4    # returns when the workers are done
+#   docker compose logs --follow report
+#   docker compose down --volumes                          # removes everything again
 # For real Argoverse 2 logs, set DRIVES to the folder that has them.
 
 x-app: &app

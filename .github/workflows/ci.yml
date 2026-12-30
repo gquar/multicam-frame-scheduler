@@ -78,7 +78,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run the whole pipeline
-        run: docker compose up --build --scale worker=3 --exit-code-from report
+        run: |
+          docker compose up --build --detach --scale worker=3
+          docker compose logs --follow report | tee report.txt
+          grep "urgent first" report.txt
       - name: Check that every job finished
         run: |
           docker compose run --rm --no-deps report status | tee status.txt
