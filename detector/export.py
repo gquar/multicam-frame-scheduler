@@ -45,8 +45,14 @@ def differences(
     return torch.cat([distances.amin(dim=1), distances.amin(dim=0)])
 
 
-def export(package: Path, device: str) -> torch.Tensor:
-    """Write the package. Returns its differences from the original on a new picture."""
+def export(package: Path, device: str) -> dict[str, torch.Tensor]:
+    """Write the package. Returns its differences from the original on a new picture.
+
+    NVIDIA GPUs compute convolutions in TF32 unless told otherwise. It is faster, but
+    keeps only 10 bits after the point instead of 23. The compiled model merges some
+    steps, so it rounds in other places, and in TF32 that alone gives visible
+    differences. Full precision shows whether both compute the same thing.
+    """
     model = RawOutput(CANDIDATES[MODEL].load(device)._model).eval()
     size = TransformerDetector.SIZE
     generator = torch.Generator().manual_seed(1)
@@ -56,8 +62,16 @@ def export(package: Path, device: str) -> torch.Tensor:
     with torch.no_grad():
         program = torch.export.export(model, (example,))
         torch._inductor.aoti_compile_and_package(program, package_path=str(package))
-        actual = torch._inductor.aoti_load_package(str(package))(other)
-        return differences(model(other), actual)
+        compiled = torch._inductor.aoti_load_package(str(package))
+        found = {}
+        usual = torch.backends.cudnn.allow_tf32
+        try:
+            for precision, allow_tf32 in (("full precision", False), ("usual precision", usual)):
+                torch.backends.cudnn.allow_tf32 = allow_tf32
+                found[precision] = differences(model(other), compiled(other))
+        finally:
+            torch.backends.cudnn.allow_tf32 = usual
+        return found
 
 
 def main() -> None:
@@ -65,15 +79,18 @@ def main() -> None:
     parser.add_argument("package", type=Path)
     args = parser.parse_args()
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    found = export(args.package, device)
-    unmatched = (~(found <= LARGEST_DIFFERENCE)).sum().item()  # also counts NaN
-    print(
-        f"{MODEL} for {device}, compared with the original: usual difference"
-        f" {found.median().item():.2g}, largest {found.max().item():.2g},"
-        f" {unmatched} of {len(found)} candidates over {LARGEST_DIFFERENCE}"
-    )
-    if unmatched > MAX_UNMATCHED * len(found):
-        raise SystemExit("that is too many")
+    print(f"{MODEL} for {device}, compared with the original:")
+    unmatched = {}
+    for precision, found in export(args.package, device).items():
+        unmatched[precision] = (~(found <= LARGEST_DIFFERENCE)).sum().item()  # also counts NaN
+        print(
+            f"  {precision}: usual difference {found.median().item():.2g}, largest"
+            f" {found.max().item():.2g}, {unmatched[precision]} of {len(found)}"
+            f" candidates over {LARGEST_DIFFERENCE}"
+        )
+    # runtime/live_gpu.py checks the final boxes in the usual precision.
+    if unmatched["full precision"] > MAX_UNMATCHED * len(found):
+        raise SystemExit("that is too many in full precision")
 
 
 if __name__ == "__main__":
