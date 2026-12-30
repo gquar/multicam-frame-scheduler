@@ -50,7 +50,13 @@ jobs:
       - name: Test
         run: |
           pip install pytest==9.2.0 -r detector/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
-          pytest detector
+          pytest detector runtime
+      - name: Build the live program with the detector
+        run: |
+          torch=$(python -c "import os, torch; print(os.path.dirname(torch.__file__))")
+          cmake --preset cpu-release -DMFS_ENABLE_TORCH=ON -DMFS_TORCH_DIR="$torch"
+          cmake --build --preset cpu-release --parallel --target mfs_live_gpu
+          ldd build/cpu-release/mfs_live_gpu | (! grep "not found")
 
   pipeline:
     runs-on: ubuntu-latest

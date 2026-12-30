@@ -15,7 +15,7 @@ import random
 import subprocess
 import sys
 import tempfile
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "simulator"))
@@ -40,32 +40,52 @@ def make_drive(seconds: float) -> Drive:
     )
 
 
+@dataclass
+class LiveRun:
+    """What one run of a live program did."""
+
+    report: Report
+    turns: list[dict[str, float]]  # one per processed frame, in order
+    differences: int  # how many choices Python disagrees with
+    delivery_ms: float  # how late a frame usually reached the scheduler
+
+
+def plan_arguments(drive: Drive, urgency: bool) -> list[str]:
+    if not urgency:
+        return ["-", "-"]
+    times = load_times(FULL_SIZE_TIMES)
+    return [repr(ms) for ms in plan(times, len(drive.cameras), drive.motion_ms)]
+
+
+def write_lines(path: Path, lines: list[list[float]]) -> Path:
+    path.write_text("".join(" ".join(map(repr, line)) + "\n" for line in lines))
+    return path
+
+
 def run_live(
     binary: Path, drive: Drive, detect_ms: list[float], limit_ms: float, urgency: bool
-) -> tuple[Report, list[float], int, float]:
-    """The C++ run's report, its handover times, how many choices Python disagrees with,
-    and how late a frame usually reached the scheduler.
-    """
-    usual_ms, reserve_ms = plan(load_times(FULL_SIZE_TIMES), len(drive.cameras), drive.motion_ms)
-    planned = [repr(usual_ms), repr(reserve_ms)] if urgency else ["-", "-"]
+) -> LiveRun:
     with tempfile.TemporaryDirectory() as name:
         folder = Path(name)
-        (folder / "frames").write_text(
-            "".join(" ".join(map(repr, times)) + "\n" for times in drive.frames_ms)
-        )
-        (folder / "times").write_text(" ".join(map(repr, detect_ms)) + "\n")
         command = [
             binary,
-            *(folder / "frames", folder / "times"),
-            *(repr(limit_ms), repr(drive.motion_ms), *planned),
+            write_lines(folder / "frames", drive.frames_ms),
+            write_lines(folder / "times", [detect_ms]),
+            *(repr(limit_ms), repr(drive.motion_ms), *plan_arguments(drive, urgency)),
             *(folder / "results", folder / "trace"),
         ]
-        done = subprocess.run(command, check=True, capture_output=True, text=True)
-        produced, skipped, delivery_ms = done.stdout.split()
-        produced, skipped = int(produced), int(skipped)
-        with (folder / "results").open(newline="") as file:
-            rows = [{k: float(v) for k, v in row.items()} for row in csv.DictReader(file)]
-        choices = [choose(line) for line in (folder / "trace").read_text().splitlines()]
+        done = subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True)
+        return read_run(drive, done.stdout, folder / "results", folder / "trace")
+
+
+def read_run(drive: Drive, output: str, results_path: Path, trace_path: Path) -> LiveRun:
+    produced, skipped, delivery_ms = output.split()
+    produced, skipped = int(produced), int(skipped)
+    with results_path.open(newline="") as file:
+        rows = [{k: float(v) for k, v in row.items()} for row in csv.DictReader(file)]
+    choices = [choose(line) for line in trace_path.read_text().splitlines()]
+    if len(choices) != len(rows):
+        raise ValueError("the trace and the results don't match")
 
     results = [
         Result(Frame(int(r["camera"]), r["captured_ms"]), r["started_ms"], r["finished_ms"])
@@ -78,9 +98,7 @@ def run_live(
         drive.duration_ms,
     )  # fmt: skip
     differences = sum(python != cpp for python, cpp in choices)
-    if len(choices) != len(rows):
-        raise ValueError("the trace and the results don't match")
-    return report, [r["handover_ms"] for r in rows], differences, float(delivery_ms)
+    return LiveRun(report, rows, differences, float(delivery_ms))
 
 
 def simulated(drive: Drive, detect_ms: list[float], limit_ms: float, urgency: bool) -> Report:
@@ -105,6 +123,28 @@ def print_report(name: str, report: Report, limit_ms: float) -> None:
     )
 
 
+def print_header(urgency: bool) -> None:
+    print(f"\n{'urgent first' if urgency else 'newest first'}")
+    print("             results per second   front reaction   longest gap   late")
+    print("               front   others     average (ms)          (ms)")
+
+
+def print_choices(run: LiveRun) -> None:
+    handovers = sorted(turn["handover_ms"] for turn in run.turns)
+    print(
+        f"  {len(handovers)} choices, {run.differences} different in Python."
+        f" Free GPU to next frame: median {handovers[len(handovers) // 2] * 1000:.0f} us,"
+        f" p99 {handovers[len(handovers) * 99 // 100] * 1000:.0f} us,"
+        f" max {handovers[-1] * 1000:.0f} us."
+        f" Frames arrived {run.delivery_ms:.1f} ms late (median)."
+    )
+
+
+def first_seconds(drive: Drive, seconds: float) -> Drive:
+    end_ms = seconds * 1000
+    return replace(drive, frames_ms=[[t for t in ts if t < end_ms] for ts in drive.frames_ms])
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Compare the C++ scheduler with the simulator.")
     parser.add_argument("log", type=Path, nargs="?")
@@ -115,8 +155,7 @@ def main() -> int:
     args = parser.parse_args()
 
     drive = load_argoverse(args.log) if args.log else make_drive(args.seconds)
-    end_ms = args.seconds * 1000
-    drive = replace(drive, frames_ms=[[t for t in ts if t < end_ms] for ts in drive.frames_ms])
+    drive = first_seconds(drive, args.seconds)
     rng = random.Random(args.seed)
     measured = load_times(FULL_SIZE_TIMES)
     # The same time for the same turn in both, so that only the running differs.
@@ -124,23 +163,12 @@ def main() -> int:
 
     wrong = 0
     for urgency in (False, True):
-        print(f"\n{'urgent first' if urgency else 'newest first'}")
-        print("             results per second   front reaction   longest gap   late")
-        print("               front   others     average (ms)          (ms)")
-        report, handovers, differences, delivery_ms = run_live(
-            args.build / "mfs_live", drive, detect_ms, args.limit, urgency
-        )
+        print_header(urgency)
+        run = run_live(args.build / "mfs_live", drive, detect_ms, args.limit, urgency)
         print_report("simulated", simulated(drive, detect_ms, args.limit, urgency), args.limit)
-        print_report("live C++", report, args.limit)
-        handovers.sort()
-        print(
-            f"  {len(handovers)} choices, {differences} different in Python."
-            f" Free GPU to next frame: median {handovers[len(handovers) // 2] * 1000:.0f} us,"
-            f" p99 {handovers[len(handovers) * 99 // 100] * 1000:.0f} us,"
-            f" max {handovers[-1] * 1000:.0f} us."
-            f" Frames arrived {delivery_ms:.1f} ms late (median)."
-        )
-        wrong += differences
+        print_report("live C++", run.report, args.limit)
+        print_choices(run)
+        wrong += run.differences
     return 1 if wrong else 0
 
 

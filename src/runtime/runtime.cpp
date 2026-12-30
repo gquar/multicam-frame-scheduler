@@ -56,7 +56,7 @@ public:
             result.started_ms = started_ms;
             result.handover_ms = started_ms - std::max(free_since_ms, waiting_since_ms_);
             report_.decisions.push_back(std::move(*decision));
-            const int new_frames = std::exchange(new_frames_, 0);
+            const std::vector<FrameInfo> new_frames = std::exchange(new_frames_, {});
 
             // Cameras must be able to deliver frames while the detector is busy.
             lock.unlock();
@@ -92,7 +92,7 @@ private:
             scheduler_.add_frame({camera, captured_ms});
             report_.produced++;
             report_.delivery_ms.push_back(arrived_ms - captured_ms);
-            new_frames_++;
+            new_frames_.push_back({camera, captured_ms});
             work_.notify_one();
         }
         running_cameras_--;
@@ -108,7 +108,7 @@ private:
     Scheduler scheduler_;
     LiveReport report_;
     int running_cameras_;
-    int new_frames_ = 0;
+    std::vector<FrameInfo> new_frames_;
     double waiting_since_ms_ = 0;
     bool stopping_ = false;
 
