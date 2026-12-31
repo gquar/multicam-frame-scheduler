@@ -1,6 +1,6 @@
 # 13. Cameras over TCP
 
-**Status:** first version working on one computer, with a stand-in for the detector. [Measured](../../results/2026-12-30-cameras-over-tcp.md).
+**Status:** working on one computer, together with the real detector on a GPU. [Measured](../../results/2026-12-30-whole-system.md).
 
 ## Problem
 The live scheduler read its frames from memory. Real cameras are separate devices: they send compressed pictures, arrive on their own schedule, and can fail on their own.
@@ -24,5 +24,5 @@ The live scheduler read its frames from memory. Real cameras are separate device
 
 ## Consequences
 - Only connections from the same computer are accepted, because nothing is encrypted and nobody is asked who they are.
-- If decoding were slower than the camera, old pictures would wait in the connection. Decoding takes about a tenth of the time between pictures.
-- Next: reconnecting, and the real detector behind it.
+- If decoding were slower than the camera, old pictures would wait in the connection. Decoding takes about 4 ms on an Apple M4 Pro and 12 ms on the cluster, and a camera sends a picture every 50 ms.
+- Next: reconnecting, and decoding on the GPU.

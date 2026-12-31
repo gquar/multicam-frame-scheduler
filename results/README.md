@@ -1,5 +1,6 @@
 # Results
 
+- [The whole system for 10 minutes, 2026-12-30](2026-12-30-whole-system.md): 82,658 pictures over TCP to one GPU slice, none missing and no late results
 - [Passing pictures between processes, 2026-12-30](2026-12-30-pictures-between-processes.md): shared memory beats TCP for decoded pictures, but hardly matters for JPEGs
 - [Motion as urgency, 2026-12-30](2026-12-30-motion-as-urgency.md): a camera with moving objects went from about 12 to 18 results per second while the car stood still
 - [The whole system live on a GPU, 2026-12-30](2026-12-30-live-gpu.md): 96 frames per second from seven recorded cameras, with no late results

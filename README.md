@@ -23,8 +23,9 @@ Ranges are over three runs of each policy. The GPU processed 94 to 97 of the rou
 
 More measurements:
 
+- **Everything together for 10 minutes:** seven camera processes sent 82,658 JPEGs over TCP to the same GPU slice. [None went missing, no result was late](results/2026-12-30-whole-system.md), and detection didn't get slower. Decoding on the CPU adds about 12 ms, so the average reaction time was 53 ms.
 - **CUDA motion estimation:** 0.38 ms per 1280x720 frame including copies, down from 1.43 ms for the first version. [Comparing four pixels per instruction](results/2026-12-28-four-pixels-at-a-time.md) and [reusing GPU memory](results/2026-12-28-reusing-gpu-memory.md) made the difference.
-- **Cameras over TCP:** seven camera processes sent 2,234 JPEGs in 16 seconds. [None was lost](results/2026-12-30-cameras-over-tcp.md), and killing one camera made no other camera late. This ran on an Apple M4 Pro with a stand-in for the detector.
+- **A dying camera:** when one camera process was killed, the program reported it, and [the other six lost nothing and were never late](results/2026-12-30-whole-system.md).
 - **Evaluation on many workers:** four workers were [3.8 times faster than one](results/2026-12-30-evaluation-pipeline.md). With two of the four killed partway, the results were identical.
 
 [All results](results/README.md), each with its hardware, settings and limits.
@@ -51,7 +52,7 @@ The scheduler picks the next frame with [three rules](docs/decisions/0003-schedu
 ## How it is tested
 
 - **CPU and CUDA must agree.** Both versions of motion estimation must return identical results.
-- **C++ and Python must agree.** All 13,620 choices in the GPU runs above were the ones that the Python scheduler would have made.
+- **C++ and Python must agree.** In the 10-minute run, all 57,646 choices were the ones that the Python scheduler would have made.
 - **Things are broken on purpose.** Tests kill cameras and workers, silence a camera, and slow the GPU down.
 - **Every push** runs the CPU tests, with checks for memory errors and data races. It also runs [five situations](checks/scenarios.py) that the scheduler must handle. GitHub's machines have no GPU, so the CUDA tests run on a cluster.
 
@@ -71,8 +72,9 @@ cmake --preset cpu-release && cmake --build --preset cpu-release
 
 ## Limits and next steps
 
-- **One drive.** The GPU results come from a single 16-second recording. More drives are needed before making general claims.
-- **Not all joined up yet.** Running TCP cameras, decoding and the GPU together is built, but not measured on a GPU.
+- **One drive.** The live GPU results come from a single 16-second recording, repeated for the long run. More drives are needed before making general claims.
+- **Decoding is slow.** It takes longer than detection. Decoding on the GPU is the next thing to try.
+- **No real network yet.** The cameras run on the same computer as the GPU.
 - **Motion is ignored while driving,** because then everything seems to move.
 - **Cameras can't reconnect** after a failure.
 - **Not a safety system.** Linux gives no guarantee for the slowest case, and faster results are not proof of safer driving.
