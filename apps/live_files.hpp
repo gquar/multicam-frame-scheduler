@@ -1,12 +1,14 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "mfs/runtime.hpp"
@@ -29,6 +31,17 @@ inline std::vector<std::vector<double>> read_lines(const std::string& path) {
         }
     }
     return lines;
+}
+
+// Sleeping can end several milliseconds late on macOS, so stay awake for the last eight.
+// A real detector would keep the thread waiting for the GPU instead.
+inline void wait_exactly(double ms) {
+    using Clock = std::chrono::steady_clock;
+    const auto end = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                        std::chrono::duration<double, std::milli>(ms));
+    std::this_thread::sleep_until(end - std::chrono::milliseconds(8));
+    while (Clock::now() < end) {
+    }
 }
 
 // Writes the results and the trace, and prints a summary for runtime/live.py.

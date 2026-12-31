@@ -26,7 +26,8 @@ A vehicle's cameras can produce more frames than its GPU can analyze. If every f
 | Live scheduler in C++ | [Camera threads](src/runtime/runtime.cpp) and a scheduler that runs in real time and [makes the same choices as the Python one](results/2026-12-30-live-scheduler.md). Those runs used a stand-in for the detector |
 | The whole system on a GPU | Motion estimation, the scheduler and the [detector](src/torch/detector.cpp) run together in C++. On a slice of an A100 they [processed 96 frames per second from 7 recorded cameras](results/2026-12-30-live-gpu.md) with no late results |
 | Motion as urgency | While the car stands still, cameras that see more motion [get the spare time](docs/decisions/0012-motion-as-urgency.md). Tested, not measured on a GPU yet |
-| Motion while driving, camera networking | Planned |
+| Cameras over TCP | [Seven camera processes](runtime/camera.py) send JPEGs that are [received](src/net/net.cpp) and decoded during the run. [No picture was lost and no result was late](results/2026-12-30-cameras-over-tcp.md), even when one camera was killed. One computer and a stand-in for the detector so far |
+| Motion while driving, reconnecting cameras | Planned |
 
 ## Build and test
 
@@ -86,6 +87,12 @@ cmake --preset cpu-release && cmake --build --preset cpu-release
 .venv/bin/python runtime/live.py    # or add the folder of an Argoverse 2 log
 ```
 
+With libjpeg-turbo installed, cameras can also run as separate processes that send their pictures over TCP:
+
+```bash
+.venv/bin/python runtime/live_tcp.py path/to/log --kill 5 8    # end camera 5 after 8 seconds
+```
+
 [scripts/adroit/live_gpu.sbatch](scripts/adroit/live_gpu.sbatch) shows how to run the whole system on a GPU, with the real detector.
 
 To check the scheduler under faults, against fixed limits and a saved baseline:
@@ -111,6 +118,7 @@ The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatc
 - [Running the scheduler live in C++](docs/decisions/0010-live-scheduler.md)
 - [Running the detector from C++](docs/decisions/0011-detector-in-cpp.md)
 - [Using motion to decide what is urgent](docs/decisions/0012-motion-as-urgency.md)
+- [Cameras over TCP](docs/decisions/0013-cameras-over-tcp.md)
 
 ## License
 

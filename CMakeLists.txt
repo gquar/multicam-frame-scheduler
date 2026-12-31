@@ -24,7 +24,8 @@ if(MFS_SANITIZE_THREADS)
 endif()
 
 find_package(Threads REQUIRED)
-add_library(mfs src/cpu/block_matching.cpp src/cpu/shrink.cpp src/runtime/motion.cpp
+add_library(mfs src/cpu/block_matching.cpp src/cpu/shrink.cpp src/net/net.cpp
+                src/net/tcp_feed.cpp src/runtime/motion.cpp
                 src/runtime/runtime.cpp src/runtime/scheduler.cpp src/runtime/trace.cpp)
 target_link_libraries(mfs PUBLIC Threads::Threads)
 target_include_directories(mfs PUBLIC include)
@@ -72,8 +73,8 @@ FetchContent_MakeAvailable(googletest)
 
 enable_testing()
 include(GoogleTest)
-add_executable(mfs_tests tests/block_matching_test.cpp tests/runtime_test.cpp
-                         tests/shrink_test.cpp)
+add_executable(mfs_tests tests/block_matching_test.cpp tests/net_test.cpp
+                         tests/runtime_test.cpp tests/shrink_test.cpp)
 target_compile_definitions(mfs_tests PRIVATE MFS_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
 target_link_libraries(mfs_tests PRIVATE mfs GTest::gtest_main)
 target_compile_options(mfs_tests PRIVATE -Wall -Wextra)
@@ -82,7 +83,21 @@ gtest_discover_tests(mfs_tests DISCOVERY_MODE PRE_TEST)
 add_executable(mfs_bench bench/block_matching_bench.cpp)
 add_executable(mfs_shrink_bench bench/shrink_bench.cpp)
 add_executable(mfs_live apps/live.cpp)
-foreach(program mfs_bench mfs_shrink_bench mfs_live)
+set(programs mfs_bench mfs_shrink_bench mfs_live)
+
+# Cameras send JPEGs, so the program that receives them needs libjpeg-turbo.
+find_path(MFS_TURBOJPEG_INCLUDE turbojpeg.h)
+find_library(MFS_TURBOJPEG turbojpeg)
+if(MFS_TURBOJPEG_INCLUDE AND MFS_TURBOJPEG)
+  add_executable(mfs_live_tcp apps/live_tcp.cpp src/net/jpeg.cpp)
+  target_include_directories(mfs_live_tcp SYSTEM PRIVATE ${MFS_TURBOJPEG_INCLUDE})
+  target_link_libraries(mfs_live_tcp PRIVATE ${MFS_TURBOJPEG})
+  list(APPEND programs mfs_live_tcp)
+else()
+  message(STATUS "libjpeg-turbo not found, so mfs_live_tcp is left out")
+endif()
+
+foreach(program ${programs})
   target_link_libraries(${program} PRIVATE mfs)
   target_compile_options(${program} PRIVATE -Wall -Wextra)
 endforeach()
