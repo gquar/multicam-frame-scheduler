@@ -25,7 +25,8 @@ A vehicle's cameras can produce more frames than its GPU can analyze. If every f
 | Automatic checks | On every push, the scheduler must pass [five situations](checks/scenarios.py), such as a dead camera or a slow GPU. [GPU benchmark jobs](checks/check_benchmark.py) fail if they get slower |
 | Live scheduler in C++ | [Camera threads](src/runtime/runtime.cpp) and a scheduler that runs in real time and [makes the same choices as the Python one](results/2026-12-30-live-scheduler.md). Those runs used a stand-in for the detector |
 | The whole system on a GPU | Motion estimation, the scheduler and the [detector](src/torch/detector.cpp) run together in C++. On a slice of an A100 they [processed 96 frames per second from 7 recorded cameras](results/2026-12-30-live-gpu.md) with no late results |
-| Motion that changes what is urgent, camera networking | Planned |
+| Motion as urgency | While the car stands still, cameras that see more motion [get the spare time](docs/decisions/0012-motion-as-urgency.md). Tested, not measured on a GPU yet |
+| Motion while driving, camera networking | Planned |
 
 ## Build and test
 
@@ -109,6 +110,7 @@ The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatc
 - [Automatic checks for speed and faults](docs/decisions/0009-automatic-checks.md)
 - [Running the scheduler live in C++](docs/decisions/0010-live-scheduler.md)
 - [Running the detector from C++](docs/decisions/0011-detector-in-cpp.md)
+- [Using motion to decide what is urgent](docs/decisions/0012-motion-as-urgency.md)
 
 ## License
 

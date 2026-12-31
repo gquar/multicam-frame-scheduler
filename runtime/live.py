@@ -15,6 +15,7 @@ import random
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -101,11 +102,17 @@ def read_run(drive: Drive, output: str, results_path: Path, trace_path: Path) ->
     return LiveRun(report, rows, differences, float(delivery_ms))
 
 
-def simulated(drive: Drive, detect_ms: list[float], limit_ms: float, urgency: bool) -> Report:
+def simulated(
+    drive: Drive,
+    detect_ms: list[float],
+    limit_ms: float,
+    urgency: bool,
+    moved: Callable[[Frame], float] | None = None,
+) -> Report:
     limits = [limit_ms] * len(drive.cameras)
     planned = plan(load_times(FULL_SIZE_TIMES), len(drive.cameras), drive.motion_ms)
     if urgency:
-        policy = UrgentFirst(limits, drive.situations, *planned)
+        policy = UrgentFirst(limits, drive.situations, *planned, moved=moved)
     else:
         policy = NewestFrameFirst(limits)
     cameras = [RecordedCamera(times) for times in drive.frames_ms]
@@ -123,8 +130,8 @@ def print_report(name: str, report: Report, limit_ms: float) -> None:
     )
 
 
-def print_header(urgency: bool) -> None:
-    print(f"\n{'urgent first' if urgency else 'newest first'}")
+def print_header(name: str) -> None:
+    print(f"\n{name}")
     print("             results per second   front reaction   longest gap   late")
     print("               front   others     average (ms)          (ms)")
 
@@ -140,9 +147,13 @@ def print_choices(run: LiveRun) -> None:
     )
 
 
-def first_seconds(drive: Drive, seconds: float) -> Drive:
-    end_ms = seconds * 1000
-    return replace(drive, frames_ms=[[t for t in ts if t < end_ms] for ts in drive.frames_ms])
+def part(drive: Drive, start: float, seconds: float) -> Drive:
+    """A part of the drive, with its times counted from its own start."""
+    start_ms, end_ms = start * 1000, (start + seconds) * 1000
+    return replace(
+        drive,
+        frames_ms=[[t - start_ms for t in ts if start_ms <= t < end_ms] for ts in drive.frames_ms],
+    )
 
 
 def main() -> int:
@@ -155,7 +166,7 @@ def main() -> int:
     args = parser.parse_args()
 
     drive = load_argoverse(args.log) if args.log else make_drive(args.seconds)
-    drive = first_seconds(drive, args.seconds)
+    drive = part(drive, 0, args.seconds)
     rng = random.Random(args.seed)
     measured = load_times(FULL_SIZE_TIMES)
     # The same time for the same turn in both, so that only the running differs.
@@ -163,7 +174,7 @@ def main() -> int:
 
     wrong = 0
     for urgency in (False, True):
-        print_header(urgency)
+        print_header("urgent first" if urgency else "newest first")
         run = run_live(args.build / "mfs_live", drive, detect_ms, args.limit, urgency)
         print_report("simulated", simulated(drive, detect_ms, args.limit, urgency), args.limit)
         print_report("live C++", run.report, args.limit)

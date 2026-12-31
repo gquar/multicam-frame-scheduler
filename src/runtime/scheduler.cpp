@@ -113,6 +113,12 @@ std::optional<Decision> Scheduler::next(double now_ms) {
 
 void Scheduler::finished(int camera, double now_ms) { cameras_.at(camera).last_result_ms = now_ms; }
 
+void Scheduler::set_motion(const std::vector<double>& motion) {
+    for (std::size_t i = 0; i < cameras_.size(); i++) {
+        cameras_[i].situation.motion = motion.at(i);
+    }
+}
+
 bool Scheduler::has_waiting() const {
     return std::any_of(cameras_.begin(), cameras_.end(),
                        [](const CameraState& camera) { return camera.newest_ms.has_value(); });

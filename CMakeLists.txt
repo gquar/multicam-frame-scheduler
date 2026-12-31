@@ -24,8 +24,8 @@ if(MFS_SANITIZE_THREADS)
 endif()
 
 find_package(Threads REQUIRED)
-add_library(mfs src/cpu/block_matching.cpp src/cpu/shrink.cpp src/runtime/runtime.cpp
-                src/runtime/scheduler.cpp src/runtime/trace.cpp)
+add_library(mfs src/cpu/block_matching.cpp src/cpu/shrink.cpp src/runtime/motion.cpp
+                src/runtime/runtime.cpp src/runtime/scheduler.cpp src/runtime/trace.cpp)
 target_link_libraries(mfs PUBLIC Threads::Threads)
 target_include_directories(mfs PUBLIC include)
 target_compile_options(mfs PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
