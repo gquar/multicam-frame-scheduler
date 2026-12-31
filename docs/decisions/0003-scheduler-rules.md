@@ -1,6 +1,6 @@
 # 3. Scheduler rules
 
-**Status:** accepted and implemented in the simulator, not yet connected to a GPU.
+**Status:** working in the simulator and [live on a GPU](../../results/2026-12-30-motion-as-urgency.md).
 
 ## Problem
 Cameras produce more frames than the detection model can process. Which frame should run next?
