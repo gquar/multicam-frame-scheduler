@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 import zlib
+from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "simulator"))
@@ -30,6 +31,63 @@ from live import (
 from replay import FULL_SIZE_TIMES, load_times
 
 CAMERA = Path(__file__).with_name("camera.py")
+
+
+def run_with_cameras(
+    command: list,
+    pictures: list[list[Path]],
+    times_ms: list[list[float]],
+    folder: Path,
+    repeats: int = 1,
+    period_ms: float = 0.0,
+    kill: tuple[int, float] | None = None,
+    watch: Callable[[int], None] = lambda process_id: None,
+) -> tuple[str, list[float]]:
+    """Start the program and then its cameras, and wait until all are done.
+
+    kill has a camera, and after how many seconds to end it. watch is called about once
+    a second with the program's process id. Returns what the program printed after its
+    port, and how late the cameras sent each picture.
+    """
+    program = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
+    cameras = []
+    try:
+        port = program.stdout.readline().strip()
+        for camera, (paths, times) in enumerate(zip(pictures, times_ms)):
+            listing = folder / f"camera-{camera}"
+            listing.write_text("".join(f"{t!r} {p}\n" for t, p in zip(times, paths)))
+            with (folder / f"late-{camera}").open("w") as late:
+                cameras.append(
+                    subprocess.Popen(
+                        [sys.executable, CAMERA, port, str(camera), listing, str(repeats),
+                         repr(period_ms)],
+                        stdout=late,
+                    )
+                )  # fmt: skip
+        # The cameras start together once all are connected, about now.
+        start = time.monotonic()
+        while program.poll() is None:
+            if kill and time.monotonic() - start >= kill[1]:
+                cameras[kill[0]].kill()
+                kill = None
+            watch(program.pid)
+            time.sleep(1 if kill is None else 0.1)
+        output = program.stdout.read()
+    finally:
+        # The cameras end by themselves, unless something went wrong.
+        if program.poll() != 0:
+            for process in [program, *cameras]:
+                process.kill()
+        for process in [program, *cameras]:
+            process.wait()
+    if program.returncode != 0:
+        raise SystemExit(f"{command[0]} failed")
+    late = [
+        float(word)
+        for camera in range(len(cameras))
+        for word in (folder / f"late-{camera}").read_text().split()
+    ]
+    return output, late
 
 
 def percentiles(name: str, times: list[float]) -> str:
@@ -59,50 +117,19 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as name:
         folder = Path(name)
-        receiver = subprocess.Popen(
-            [
-                args.build / "mfs_live_tcp", write_lines(folder / "times", [detect_ms]),
-                str(len(drive.cameras)), repr(args.limit), repr(drive.motion_ms),
-                *plan_arguments(drive, urgency=True), folder,
-            ],
-            stdout=subprocess.PIPE, text=True,
-        )  # fmt: skip
-        cameras = []
-        try:
-            port = receiver.stdout.readline().strip()
-            for camera, (paths, times) in enumerate(zip(pictures, drive.frames_ms)):
-                listing = folder / f"camera-{camera}"
-                listing.write_text("".join(f"{t!r} {p}\n" for t, p in zip(times, paths)))
-                cameras.append(
-                    subprocess.Popen(
-                        [sys.executable, CAMERA, port, str(camera), listing],
-                        stdout=(folder / f"late-{camera}").open("w"),
-                    )
-                )
-            if args.kill:
-                # The cameras start together once all are connected, about now.
-                time.sleep(args.kill[1])
-                cameras[int(args.kill[0])].kill()
-            output = receiver.stdout.read()
-        finally:
-            for process in cameras:
-                if process.poll() is None and receiver.poll() not in (None, 0):
-                    process.kill()
-                process.wait()
-            receiver.wait()
-        if receiver.returncode != 0:
-            raise SystemExit("mfs_live_tcp failed")
+        command = [
+            args.build / "mfs_live_tcp", write_lines(folder / "times", [detect_ms]),
+            str(len(drive.cameras)), repr(args.limit), repr(drive.motion_ms),
+            *plan_arguments(drive, urgency=True), folder,
+        ]  # fmt: skip
+        kill = (int(args.kill[0]), args.kill[1]) if args.kill else None
+        output, late = run_with_cameras(command, pictures, drive.frames_ms, folder, kill=kill)
 
         run = read_run(drive, output, folder / "results", folder / "trace")
         with (folder / "pictures").open(newline="") as file:
             received = list(csv.DictReader(file))
         delays = [float(line) for line in (folder / "delays").read_text().split()]
         failures = (folder / "failures").read_text().splitlines()
-        late = [
-            float(word)
-            for camera in range(len(cameras))
-            for word in (folder / f"late-{camera}").read_text().split()
-        ]
 
     # TCP keeps the order, so each camera's pictures must be the first ones it had to send.
     counts = [0] * len(drive.cameras)

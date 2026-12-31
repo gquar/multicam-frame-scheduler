@@ -17,6 +17,8 @@ jobs:
         run: |
           pipx install clang-format==23.1.8
           git ls-files '*.hpp' '*.cpp' '*.cu' | xargs clang-format --dry-run --Werror
+      - name: Install the JPEG library
+        run: sudo apt-get install --yes libjpeg-dev
       - name: Configure
         run: cmake --preset cpu
       - name: Build
@@ -51,12 +53,13 @@ jobs:
         run: |
           pip install pytest==9.2.0 -r detector/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
           pytest detector runtime
-      - name: Build the live program with the detector
+      - name: Build the live programs with the detector
         run: |
+          sudo apt-get install --yes libjpeg-dev
           torch=$(python -c "import os, torch; print(os.path.dirname(torch.__file__))")
           cmake --preset cpu-release -DMFS_ENABLE_TORCH=ON -DMFS_TORCH_DIR="$torch"
-          cmake --build --preset cpu-release --parallel --target mfs_live_gpu
-          ldd build/cpu-release/mfs_live_gpu | (! grep "not found")
+          cmake --build --preset cpu-release --parallel --target mfs_live_gpu mfs_live_system
+          ldd build/cpu-release/mfs_live_system | (! grep "not found")
 
   pipeline:
     runs-on: ubuntu-latest
@@ -124,7 +127,7 @@ jobs:
           ctest --preset cpu-threads
       - name: Check the C++ scheduler's choices in a live run
         run: |
-          sudo apt-get install --yes libturbojpeg0-dev
+          sudo apt-get install --yes libjpeg-dev
           cmake --preset cpu-release
           cmake --build --preset cpu-release --parallel --target mfs_live mfs_live_tcp
           python runtime/live.py --seconds 5
