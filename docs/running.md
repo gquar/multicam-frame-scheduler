@@ -4,7 +4,7 @@ Run all commands from the main folder. The [README](../README.md) covers the bui
 
 ## Simulator
 
-The scheduling simulator needs Python 3.10 or newer:
+The scheduling simulator needs Python 3.12 or newer:
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install pytest -r simulator/requirements.txt

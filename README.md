@@ -2,9 +2,9 @@
 
 **Decides which camera frames a GPU should analyze when it can't keep up with all of them.**
 
-A car with seven cameras can produce more pictures than its GPU can search for objects. If every picture waits its turn, results come too late to be useful. This project always takes the newest pictures, never leaves a camera unchecked for too long, and gives the spare time to the camera that matters most right now.
+A car with seven cameras can produce more pictures than its GPU can search for objects. If every picture waits its turn, results come too late to be useful. This project always takes the newest pictures, aims to give every camera a result at least every 150 ms, and gives the spare time to the camera that matters most right now.
 
-It is written in C++ and CUDA, with a PyTorch detector that runs without Python. A Python simulator checks every choice that the C++ scheduler makes.
+It is written in C++ and CUDA, with a PyTorch detector that runs without Python. After each live run, a Python version of the scheduler checks every choice that the C++ one made.
 
 ## Results
 
@@ -23,10 +23,11 @@ Ranges are over three runs of each policy. The GPU processed 94 to 97 of the rou
 
 More measurements:
 
-- **Everything together for 10 minutes:** seven camera processes sent 82,658 JPEGs over TCP to the same GPU slice. [None went missing, no result was late](results/2026-12-30-whole-system.md), and detection didn't get slower. Decoding on the CPU adds about 12 ms, so the average reaction time was 53 ms.
+- **Everything together for 10 minutes:** seven camera processes repeated the same 16-second drive 37 times and sent 82,658 JPEGs over TCP to the same type of GPU slice. [None went missing, no result was late](results/2026-12-30-whole-system.md), and detection didn't get slower. Decoding on the CPU adds about 12 ms, so the average reaction time was 53 ms.
 - **CUDA motion estimation:** 0.38 ms per 1280x720 frame including copies, down from 1.43 ms for the first version. [Comparing four pixels per instruction](results/2026-12-28-four-pixels-at-a-time.md) and [reusing GPU memory](results/2026-12-28-reusing-gpu-memory.md) made the difference.
 - **A dying camera:** when one camera process was killed, the program reported it, and [the other six lost nothing and were never late](results/2026-12-30-whole-system.md).
 - **Evaluation on many workers:** four workers were [3.8 times faster than one](results/2026-12-30-evaluation-pipeline.md). With two of the four killed partway, the results were identical.
+- **Shared memory, only as a benchmark:** on a Mac, a decoded picture is ready in another process [after 0.2 to 0.6 ms, against 1.6 to 2.3 ms over TCP](results/2026-12-30-pictures-between-processes.md). It saves little for JPEGs, so the live system doesn't use it.
 
 [All results](results/README.md), each with its hardware, settings and limits.
 
@@ -58,7 +59,7 @@ The scheduler picks the next frame with [three rules](docs/decisions/0003-schedu
 
 ## Try it
 
-The tests and the live scheduler need neither a GPU nor a dataset, only CMake 3.21, a C++17 compiler and Python 3.10, or newer. The first build downloads GoogleTest.
+The tests and the live scheduler need neither a GPU nor a dataset, only CMake 3.21, a C++17 compiler and Python 3.12, or newer. The first build downloads GoogleTest.
 
 ```bash
 cmake --preset cpu && cmake --build --preset cpu && ctest --preset cpu
@@ -72,11 +73,13 @@ cmake --preset cpu-release && cmake --build --preset cpu-release
 
 ## Limits and next steps
 
-- **One drive.** The live GPU results come from a single 16-second recording, repeated for the long run. More drives are needed before making general claims.
+- **One drive.** The live GPU results come from a single 16-second recording, repeated for the long run. That tests endurance, not variety, so more drives are needed before making general claims.
 - **Decoding is slow.** It takes longer than detection. Decoding on the GPU is the next thing to try.
 - **No real network yet.** The cameras run on the same computer as the GPU.
 - **Motion is ignored while driving,** because then everything seems to move.
-- **Cameras can't reconnect** after a failure.
+- **Cameras can't reconnect** after a failure. The C++ program reports a camera whose connection closes or stays silent for 2 seconds. The faster alarm, which also notices when a camera comes back, exists only in the Python simulator.
+- **Live runs have no turn signals.** The C++ scheduler has the rule for them, and it matches the Python one, but only the simulator replays real signals.
+- **Shared memory** has not been timed on Linux.
 - **Not a safety system.** Linux gives no guarantee for the slowest case, and faster results are not proof of safer driving.
 
 ## Finding your way around
@@ -91,6 +94,7 @@ cmake --preset cpu-release && cmake --build --preset cpu-release
 | [checks](checks) | Fault situations and limits on speed |
 | [results](results) | Measurements |
 | [docs/decisions](docs/decisions) | Why it is built this way |
+| [CHANGELOG.md](CHANGELOG.md) | What each release contains |
 
 <details>
 <summary>All design decisions</summary>
