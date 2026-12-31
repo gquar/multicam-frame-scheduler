@@ -35,6 +35,9 @@ All values are in microseconds. Each is the range of the medians (for CPU, the a
 - **The slowest pictures vary a lot.** For decoded pictures, the 99th percentile of "read" was 1.7 to 2.1 ms created in place, 2.6 to 5.8 ms with shared memory and 2.4 to 4.8 ms over TCP. So shared memory with a copy did not improve the slowest cases.
 - **Unix sockets were the slowest here.** Small default buffers on macOS are a likely reason, but this was not checked.
 
+## A second run
+The same benchmark ran again on 2026-12-31 on the same computer. For decoded pictures, the medians until "ready" were 440 to 823 microseconds with shared memory and 1,915 to 2,428 over TCP. Shared memory was slower than in most rounds above but still well ahead, so the conclusion is the same. The exact times are not stable.
+
 ## Limits
 - One computer with macOS. Linux may differ, especially for Unix sockets.
 - One sender at a time, with no decoding or detection running beside it.

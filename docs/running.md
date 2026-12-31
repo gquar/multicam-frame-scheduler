@@ -12,7 +12,7 @@ python3 -m venv .venv && .venv/bin/pip install pytest -r simulator/requirements.
 .venv/bin/python simulator/compare.py    # compares the scheduling policies on one trip
 ```
 
-It can also replay real drives, using their frame times and detection times measured on a GPU. The datasets are not included. [nuScenes](https://www.nuscenes.org/nuscenes) (the mini split and the CAN bus expansion) has 6 cameras and turn signals. [Argoverse 2](https://www.argoverse.org/av2.html) (one log of the sensor dataset) has 7 cameras and about twice as many frames per second:
+It can also replay real drives, using their frame times and detection times measured on a GPU. The datasets are not included. [nuScenes](https://www.nuscenes.org/nuscenes) (the mini split and the CAN bus expansion) has 6 cameras and turn signals. [Argoverse 2](https://www.argoverse.org/av2.html) (one log of the sensor dataset) has 7 cameras and about twice as many frames per second. For nuScenes, give the folders that directly contain `scene.json` and the `scene-0061_*.json` files:
 
 ```bash
 .venv/bin/python simulator/replay.py nuscenes path/to/v1.0-mini path/to/can_bus --scene scene-0061

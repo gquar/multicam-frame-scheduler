@@ -27,7 +27,7 @@ More measurements:
 - **CUDA motion estimation:** 0.38 ms per 1280x720 frame including copies, down from 1.43 ms for the first version. [Comparing four pixels per instruction](results/2026-12-28-four-pixels-at-a-time.md) and [reusing GPU memory](results/2026-12-28-reusing-gpu-memory.md) made the difference.
 - **A dying camera:** when one camera process was killed, the program reported it, and [the other six lost nothing and were never late](results/2026-12-30-whole-system.md).
 - **Evaluation on many workers:** four workers were [3.8 times faster than one](results/2026-12-30-evaluation-pipeline.md). With two of the four killed partway, the results were identical.
-- **Shared memory, only as a benchmark:** on a Mac, a decoded picture is ready in another process [after 0.2 to 0.6 ms, against 1.6 to 2.3 ms over TCP](results/2026-12-30-pictures-between-processes.md). It saves little for JPEGs, so the live system doesn't use it.
+- **Shared memory, only as a benchmark:** on a Mac, a decoded picture is ready in another process [in under 1 ms, against about 2 ms over TCP](results/2026-12-30-pictures-between-processes.md). It saves little for JPEGs, so the live system doesn't use it.
 
 [All results](results/README.md), each with its hardware, settings and limits.
 
