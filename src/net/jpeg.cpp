@@ -1,12 +1,14 @@
 #include "mfs/jpeg.hpp"
 
-#include <jpeglib.h>
-
 #include <csetjmp>
 #include <cstddef>
-#include <cstdio>  // jpeglib.h needs it first
 #include <stdexcept>
 #include <string>
+
+// clang-format off
+#include <cstdio>  // jpeglib.h needs it first
+#include <jpeglib.h>
+// clang-format on
 
 namespace mfs {
 
