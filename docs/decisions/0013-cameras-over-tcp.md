@@ -18,7 +18,7 @@ The live scheduler read its frames from memory. Real cameras are separate device
 
 ## Alternatives
 - **UDP:** a lost packet doesn't hold up the next picture, which suits live video. But a picture of 370 KB takes hundreds of packets, so losing one loses the picture or needs repair code. Worth comparing on a real, lossy network.
-- **Shared memory:** faster on one computer, since nothing is copied through the system. It can't connect a camera on another device, and a crash can leave the memory half-written.
+- **Shared memory:** faster on one computer, since nothing is copied through the system. It can't connect a camera on another device, and a crash can leave the memory half-written. [Compared later](0014-shared-memory.md).
 - **One thread with an event loop for all cameras:** fewer threads, and better for hundreds of connections. With seven cameras that each need a core for decoding anyway, threads are simpler.
 - **ROS 2 or gRPC:** would replace this code in a product. Both are large dependencies for one kind of message.
 

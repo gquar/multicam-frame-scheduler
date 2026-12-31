@@ -25,7 +25,7 @@ endif()
 
 find_package(Threads REQUIRED)
 add_library(mfs src/cpu/block_matching.cpp src/cpu/shrink.cpp src/net/net.cpp
-                src/net/tcp_feed.cpp src/runtime/motion.cpp
+                src/net/shared_memory.cpp src/net/tcp_feed.cpp src/runtime/motion.cpp
                 src/runtime/runtime.cpp src/runtime/scheduler.cpp src/runtime/trace.cpp)
 target_link_libraries(mfs PUBLIC Threads::Threads)
 target_include_directories(mfs PUBLIC include)
@@ -74,7 +74,7 @@ FetchContent_MakeAvailable(googletest)
 enable_testing()
 include(GoogleTest)
 add_executable(mfs_tests tests/block_matching_test.cpp tests/net_test.cpp
-                         tests/runtime_test.cpp tests/shrink_test.cpp)
+                         tests/runtime_test.cpp tests/shared_memory_test.cpp tests/shrink_test.cpp)
 target_compile_definitions(mfs_tests PRIVATE MFS_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
 target_link_libraries(mfs_tests PRIVATE mfs GTest::gtest_main)
 target_compile_options(mfs_tests PRIVATE -Wall -Wextra)
@@ -82,8 +82,9 @@ gtest_discover_tests(mfs_tests DISCOVERY_MODE PRE_TEST)
 
 add_executable(mfs_bench bench/block_matching_bench.cpp)
 add_executable(mfs_shrink_bench bench/shrink_bench.cpp)
+add_executable(mfs_ipc_bench bench/ipc_bench.cpp)
 add_executable(mfs_live apps/live.cpp)
-set(programs mfs_bench mfs_shrink_bench mfs_live)
+set(programs mfs_bench mfs_ipc_bench mfs_shrink_bench mfs_live)
 
 # Cameras send JPEGs, so the programs that receive them need libjpeg.
 find_package(JPEG)

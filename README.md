@@ -27,6 +27,7 @@ A vehicle's cameras can produce more frames than its GPU can analyze. If every f
 | The whole system on a GPU | Motion estimation, the scheduler and the [detector](src/torch/detector.cpp) run together in C++. On a slice of an A100 they [processed 96 frames per second from 7 recorded cameras](results/2026-12-30-live-gpu.md) with no late results |
 | Motion as urgency | While the car stands still, cameras that see more motion get the spare time. On a GPU, a camera with moving objects [went from about 12 to 18 results per second](results/2026-12-30-motion-as-urgency.md) |
 | Cameras over TCP | [Seven camera processes](runtime/camera.py) send JPEGs that are [received](src/net/net.cpp) and decoded during the run. [No picture was lost and no result was late](results/2026-12-30-cameras-over-tcp.md), even when one camera was killed. One computer and a stand-in for the detector so far. Running it with the GPU is built, but not measured yet |
+| Shared memory | A [second way](src/net/shared_memory.cpp) to pass pictures between processes on one computer, not used by the live system. It is [faster than TCP for decoded pictures](results/2026-12-30-pictures-between-processes.md), but hardly matters for JPEGs |
 | Motion while driving, reconnecting cameras | Planned |
 
 ## Build and test
@@ -119,6 +120,7 @@ The CUDA version needs an NVIDIA GPU and toolkit. [scripts/adroit/gpu_test.sbatc
 - [Running the detector from C++](docs/decisions/0011-detector-in-cpp.md)
 - [Using motion to decide what is urgent](docs/decisions/0012-motion-as-urgency.md)
 - [Cameras over TCP](docs/decisions/0013-cameras-over-tcp.md)
+- [Shared memory between processes](docs/decisions/0014-shared-memory.md)
 
 ## License
 
