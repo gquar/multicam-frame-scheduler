@@ -18,7 +18,7 @@ struct FrameInfo {
 struct Situation {
     bool in_travel_direction = false;
     bool signal_on = false;  // the turn signal on this camera's side
-    double motion = 0;       // share of the picture that is moving, from 0 to 1
+    double motion = 0;       // share of the picture that moved, or 0 while the car drives
 };
 
 struct CameraState {
@@ -63,6 +63,7 @@ public:
     void add_frame(const FrameInfo& frame);  // replaces an older waiting frame
     std::optional<Decision> next(double now_ms);
     void finished(int camera, double now_ms);
+    void set_motion(const std::vector<double>& motion);  // one for each camera
 
     bool has_waiting() const;
     int skipped() const { return skipped_; }

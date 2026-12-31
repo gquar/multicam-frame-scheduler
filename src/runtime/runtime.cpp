@@ -8,6 +8,8 @@
 #include <thread>
 #include <utility>
 
+#include "mfs/motion.hpp"
+
 namespace mfs {
 
 namespace {
@@ -20,7 +22,8 @@ public:
             std::optional<Plan> plan)
         : frames_ms_(frames_ms),
           scheduler_(std::move(cameras), plan),
-          running_cameras_(static_cast<int>(frames_ms.size())) {}
+          running_cameras_(static_cast<int>(frames_ms.size())),
+          moved_shares_(frames_ms.size(), 1.0) {}
 
     LiveRun(const LiveRun&) = delete;
     LiveRun& operator=(const LiveRun&) = delete;
@@ -60,8 +63,9 @@ public:
 
             // Cameras must be able to deliver frames while the detector is busy.
             lock.unlock();
-            detector(result.frame, new_frames);
+            const std::vector<double> moved = detector(result.frame, new_frames);
             lock.lock();
+            use_motion(new_frames, moved);
 
             result.finished_ms = free_since_ms = now_ms();
             scheduler_.finished(result.frame.camera, result.finished_ms);
@@ -74,6 +78,19 @@ public:
 private:
     double now_ms() const {
         return std::chrono::duration<double, std::milli>(Clock::now() - start_).count();
+    }
+
+    void use_motion(const std::vector<FrameInfo>& new_frames, const std::vector<double>& moved) {
+        if (moved.empty()) {
+            return;
+        }
+        if (moved.size() != new_frames.size()) {
+            throw std::invalid_argument("every new frame needs its motion");
+        }
+        for (std::size_t i = 0; i < moved.size(); i++) {
+            moved_shares_[new_frames[i].camera] = moved[i];
+        }
+        scheduler_.set_motion(motion_urgency(moved_shares_));
     }
 
     void deliver_frames(int camera) {
@@ -109,6 +126,7 @@ private:
     LiveReport report_;
     int running_cameras_;
     std::vector<FrameInfo> new_frames_;
+    std::vector<double> moved_shares_;  // by camera; 1 until known, so it isn't still
     double waiting_since_ms_ = 0;
     bool stopping_ = false;
 

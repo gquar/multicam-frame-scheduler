@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable
+from dataclasses import replace
 
+from motion import motion_urgency
 from scheduler import (
     CameraState,
     Frame,
@@ -82,6 +84,9 @@ class UrgentFirst(NewestFrameFirst):
 
     situations has one entry per camera, or is a function that returns them for a
     given time, for drives where the situation changes.
+
+    moved, if given, returns how much of a frame's picture moved. The GPU works that
+    out during the turn after the frame arrives, so it counts from the next choice.
     """
 
     def __init__(
@@ -91,16 +96,39 @@ class UrgentFirst(NewestFrameFirst):
         planned_gpu_ms: float,
         reserve_ms: float = 0.0,
         signal_limit_ms: float | None = None,
+        moved: Callable[[Frame], float] | None = None,
     ) -> None:
         super().__init__(limits_ms)
+        self._moved = moved
+        self._moved_shares = [1.0] * len(limits_ms)  # not known to be still yet
+        self._new_frames: list[Frame] = []
         for camera in self._cameras:
             camera.signal_limit_ms = signal_limit_ms
         self._situations = situations
         self._planned_gpu_ms = planned_gpu_ms
         self._reserve_ms = reserve_ms
 
+    def add_frame(self, frame: Frame) -> None:
+        super().add_frame(frame)
+        self._new_frames.append(frame)
+
+    def next_frame(self, now_ms: float) -> Frame | None:
+        chosen = super().next_frame(now_ms)
+        if chosen is not None:
+            if self._moved is not None:
+                for frame in self._new_frames:
+                    self._moved_shares[frame.camera] = self._moved(frame)
+            self._new_frames.clear()
+        return chosen
+
     def _choose(self, now_ms: float) -> int | None:
         situations = self._situations(now_ms) if callable(self._situations) else self._situations
+        if self._moved is not None:
+            urgencies = motion_urgency(self._moved_shares)
+            situations = [
+                replace(situation, motion=motion)
+                for situation, motion in zip(situations, urgencies, strict=True)
+            ]
         for camera, situation in zip(self._cameras, situations, strict=True):
             camera.situation = situation
         return choose_camera_with_urgency(

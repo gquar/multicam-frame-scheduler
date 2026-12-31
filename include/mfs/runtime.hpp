@@ -26,8 +26,11 @@ struct LiveReport {
 
 // Processes one frame and returns when it is done. new_frames has every frame that
 // arrived since the last call, in order, since each needs motion estimation.
-using Detector =
-    std::function<void(const FrameInfo& frame, const std::vector<FrameInfo>& new_frames)>;
+//
+// Returns how much of each new frame's picture moved, from 0 to 1, in the same order.
+// The next choice uses it, see motion_urgency. Returns nothing if motion shouldn't count.
+using Detector = std::function<std::vector<double>(const FrameInfo& frame,
+                                                   const std::vector<FrameInfo>& new_frames)>;
 
 // Runs in real time: one thread per camera delivers its frames at the times in
 // frames_ms, while the calling thread picks the next frame and runs the detector on it.

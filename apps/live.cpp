@@ -54,6 +54,7 @@ int run(const std::vector<std::string>& args) {
         frames_ms, cameras, plan,
         [&](const mfs::FrameInfo&, const std::vector<mfs::FrameInfo>& new_frames) {
             wait_exactly(detect_ms.at(turn++) + static_cast<double>(new_frames.size()) * motion_ms);
+            return std::vector<double>{};
         });
 
     mfs::apps::write_report(report, plan, args[6], args[7]);

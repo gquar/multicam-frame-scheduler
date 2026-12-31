@@ -22,7 +22,7 @@ class Situation:
 
     in_travel_direction: bool = False
     signal_on: bool = False  # the turn signal on this camera's side
-    motion: float = 0.0  # share of the picture that is moving, from 0 to 1
+    motion: float = 0.0  # share of the picture that moved, or 0 while the car drives
 
 
 @dataclass

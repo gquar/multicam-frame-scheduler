@@ -8,7 +8,7 @@ Cameras produce more frames than the detection model can process. Which frame sh
 ## Decision
 1. **Newest frame wins.** Drop a camera's older waiting frames.
 2. **Limit the time between looks.** A camera close to its limit goes first.
-3. **Spend spare time on the most urgent camera**, judged by travel direction, then turn signal, then motion. If several are equally urgent, the one closest to its limit goes first.
+3. **Spend spare time on the most urgent camera**, judged by travel direction, then turn signal, then [motion](0012-motion-as-urgency.md). If several are equally urgent, the one closest to its limit goes first.
 
 Time is spare only if every other camera could still meet its limit after the urgent frame runs. The check adds up the turns of all the cameras, because each one can look safe alone while together they need too much time. When there is no spare time, only rules 1 and 2 apply.
 
