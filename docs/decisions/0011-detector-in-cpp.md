@@ -24,5 +24,4 @@ The live scheduler waited instead of detecting anything. It needs real motion es
 ## Consequences
 - The compiled file only works on the kind of processor it was made on, so it is made as part of each run and never committed.
 - PyTorch brings its own CUDA runtime, and the motion code has another one inside. The program hides its own, so that PyTorch can't pick it up by accident.
-- Pictures are decoded before the run, so decoding is not part of the timing.
-- Motion is computed for every frame, but it doesn't change which camera is urgent yet.
+- In the first runs, pictures were decoded beforehand and motion didn't affect urgency. Both have changed since: [motion counts while the car stands still](0012-motion-as-urgency.md), and [the whole system](../../results/2026-12-30-whole-system.md) decodes pictures as they arrive.

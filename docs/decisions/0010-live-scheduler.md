@@ -1,6 +1,6 @@
 # 10. Running the scheduler live in C++
 
-**Status:** first version working, with a stand-in for the detector. [Measured](../../results/2026-12-30-live-scheduler.md).
+**Status:** working, first [measured](../../results/2026-12-30-live-scheduler.md) with a stand-in for the detector, and now [with the real one](../../results/2026-12-30-whole-system.md).
 
 ## Problem
 The scheduler existed only in a Python simulator, where nothing happens at the same time. A vehicle needs one that runs while cameras deliver frames, and it must still follow the rules that were tested.
@@ -27,4 +27,4 @@ The scheduler existed only in a Python simulator, where nothing happens at the s
 ## Consequences
 - A change to the rules must be made twice, and the tests fail until both agree.
 - The alarm for silent cameras and changing turn signals exist only in Python so far.
-- Next, the stand-in has to be replaced by motion estimation and the real detector on the GPU.
+- The detector is passed in as a function, so [the real one](0011-detector-in-cpp.md) could replace the stand-in without changing the scheduler.
