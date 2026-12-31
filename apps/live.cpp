@@ -8,30 +8,17 @@
 // detection, in order. USUAL_MS and RESERVE_MS are the plan, or "-" for no urgency.
 // The first camera faces the direction of travel.
 
-#include <chrono>
 #include <cstddef>
 #include <cstdio>
 #include <exception>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "live_files.hpp"
 #include "mfs/runtime.hpp"
 
 namespace {
-
-// Sleeping can end several milliseconds late on macOS, so stay awake for the last eight.
-// A real detector would keep the thread waiting for the GPU instead.
-void wait_exactly(double ms) {
-    using Clock = std::chrono::steady_clock;
-    const auto end = Clock::now() + std::chrono::duration_cast<Clock::duration>(
-                                        std::chrono::duration<double, std::milli>(ms));
-    std::this_thread::sleep_until(end - std::chrono::milliseconds(8));
-    while (Clock::now() < end) {
-    }
-}
 
 int run(const std::vector<std::string>& args) {
     const std::vector<std::vector<double>> frames_ms = mfs::apps::read_lines(args[0]);
@@ -53,7 +40,8 @@ int run(const std::vector<std::string>& args) {
     const mfs::LiveReport report = mfs::run_live(
         frames_ms, cameras, plan,
         [&](const mfs::FrameInfo&, const std::vector<mfs::FrameInfo>& new_frames) {
-            wait_exactly(detect_ms.at(turn++) + static_cast<double>(new_frames.size()) * motion_ms);
+            mfs::apps::wait_exactly(detect_ms.at(turn++) +
+                                    static_cast<double>(new_frames.size()) * motion_ms);
             return std::vector<double>{};
         });
 

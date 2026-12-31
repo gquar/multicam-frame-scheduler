@@ -124,8 +124,9 @@ jobs:
           ctest --preset cpu-threads
       - name: Check the C++ scheduler's choices in a live run
         run: |
+          sudo apt-get install --yes libturbojpeg0-dev
           cmake --preset cpu-release
-          cmake --build --preset cpu-release --parallel --target mfs_live
+          cmake --build --preset cpu-release --parallel --target mfs_live mfs_live_tcp
           python runtime/live.py --seconds 5
       - name: Check that the saved decisions match the Python scheduler
         run: |
