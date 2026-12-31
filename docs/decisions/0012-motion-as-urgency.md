@@ -1,6 +1,6 @@
 # 12. Using motion to decide what is urgent
 
-**Status:** built and tested. Not measured on a GPU yet.
+**Status:** working on a GPU. [Measured](../../results/2026-12-30-motion-as-urgency.md).
 
 ## Problem
 The GPU estimated motion for every frame, but nothing used the result. Rule 3 of the [scheduler](0003-scheduler-rules.md) ranks cameras by travel direction, then turn signal, then motion, without saying how to turn thousands of motion vectors into one number.
