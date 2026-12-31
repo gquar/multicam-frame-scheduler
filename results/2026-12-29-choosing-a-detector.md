@@ -28,5 +28,5 @@ SSDLite's slowest time came on the same image in both rounds. The cause was not 
 - **GPU:** a slice of an NVIDIA A100-PCIE-40GB with 42 SMs and 20,096 MiB
 - **CPU:** Intel Xeon Gold 6342
 - **Software:** driver 620.70.10, PyTorch 2.16.0 (CUDA 13.2 build), torchvision 0.29.2, transformers 5.27.1
-- **Code:** `detector/` as of commit e583e7a
+- **Code:** `detector/` as of commit 0e43731
 - **GPU clock before each round:** 1410 MHz. Other jobs share the card and its 250 W power limit.

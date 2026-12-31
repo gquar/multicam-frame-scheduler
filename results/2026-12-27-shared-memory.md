@@ -37,5 +37,5 @@ The global version requests each pixel about 213 times, but the L1 cache serves 
 ## Setup
 - **GPU:** a slice of an NVIDIA A100-PCIE-40GB with 42 SMs and 20,096 MiB
 - **Software:** driver 620.70.10, CUDA 12.8.93, GCC 11.5.0, `-O3 -DNDEBUG`
-- **Code:** commit 134d796. All 14 tests passed in the same job.
+- **Code:** commit 431cd29. All 14 tests passed in the same job.
 - **GPU clock before each round:** 1410, 1350 and 1380 MHz. Other jobs share the card and its 250 W power limit.

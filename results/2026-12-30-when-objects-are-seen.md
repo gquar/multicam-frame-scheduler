@@ -53,4 +53,4 @@ The result for urgent first ahead barely changes. The other averages move a lot,
 - **Motion estimation:** charged at [0.482 ms per frame](2026-12-30-shrinking-frames.md), measured on the same type of GPU at this picture size. Its results are not used yet: urgency comes from the travel direction.
 - **GPU:** a slice of an NVIDIA A100-PCIE-40GB (MIG 3g.20gb) at 1410 MHz
 - **Software:** driver 620.70.10, PyTorch 2.16.0 (CUDA 13.2 build)
-- **Code:** detection as of commit 6cfbf99. An earlier run on the same GPU type gave identical boxes.
+- **Code:** detection as of commit 375530a. An earlier run on the same GPU type gave identical boxes.

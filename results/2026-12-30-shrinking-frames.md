@@ -39,5 +39,5 @@ Medians from round 1. The GPU is made to finish each step before the next one st
 ## Setup
 - **GPU:** a slice of an NVIDIA A100-PCIE-40GB with 42 SMs and 20,096 MiB
 - **Software:** driver 620.70.10, CUDA 12.8.93, `-O3 -DNDEBUG`
-- **Code:** commit 4cf79eb. All 37 tests passed in the same job.
+- **Code:** commit 7e17c1a. All 37 tests passed in the same job.
 - **GPU clock before each round:** 1410 MHz. Other jobs share the card and its 250 W power limit.

@@ -42,5 +42,5 @@ Changing where pixels are read from [made little difference](2026-12-27-shared-m
 ## Setup
 - **GPU:** a slice of an NVIDIA A100-PCIE-40GB with 42 SMs and 20,096 MiB
 - **Software:** driver 620.70.10, CUDA 12.8.93, GCC 11.5.0, `-O3 -DNDEBUG`
-- **Code:** the kernels and benchmark from commit 9738e7f. All 17 tests passed in the same job.
+- **Code:** the kernels and benchmark from commit adc5ec9. All 17 tests passed in the same job.
 - **GPU clock before each round:** 1410 MHz. Other jobs share the card and its 250 W power limit.

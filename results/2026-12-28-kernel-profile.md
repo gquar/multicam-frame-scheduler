@@ -28,5 +28,5 @@ This is one launch of each kernel under Nsight Compute, on one 1280x720 frame pa
 ## Setup
 - **GPU:** a slice of an NVIDIA A100-PCIE-40GB with 42 SMs and 20,096 MiB
 - **Software:** CUDA 12.8.93, GCC 11.5.0, `-O3 -DNDEBUG`
-- **Code:** the kernels from commit 9738e7f
+- **Code:** the kernels from commit adc5ec9
 - **Command:** `ncu --clock-control none --launch-count 3 --set full ./build/cuda/mfs_bench`
