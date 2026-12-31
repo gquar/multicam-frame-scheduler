@@ -13,6 +13,7 @@ part of the measurement. Then three things are checked:
 from __future__ import annotations
 
 import argparse
+import bisect
 import csv
 import itertools
 import subprocess
@@ -113,6 +114,26 @@ def read_turns(path: Path, count: int) -> list[list[dict[str, str]]]:
     return turns
 
 
+def read_gpu_run(drive: Drive, line: str, path: Path) -> GpuRun:
+    """Read the four files of one run. path is without their endings."""
+    trace = path.with_suffix(".trace")
+    live = read_run(drive, line, path.with_suffix(".results"), trace)
+    count = len(live.turns)
+    moved = [
+        {Frame(int(r["camera"]), float(r["captured_ms"])): float(r["share"]) for r in rows}
+        for rows in read_turns(path.with_suffix(".moved"), count)
+    ]
+    # Seven words for each camera after the first four, and motion is the last.
+    motion = [
+        [float(word) for word in decision.split()[10::7]]
+        for decision in trace.read_text().splitlines()
+    ]
+    boxes = read_turns(path.with_suffix(".boxes"), count)
+    if not all(boxes):
+        raise ValueError("the boxes and the results don't match")
+    return GpuRun(live, boxes, moved, motion)
+
+
 def run_gpu(
     binary: Path, model: Path, drive: Drive, pictures: list[list[Path]], limit_ms: float,
     repeats: int,
@@ -143,23 +164,7 @@ def run_gpu(
         for line, (repeat, policy) in zip(
             lines, itertools.product(range(repeats), POLICIES), strict=True
         ):
-            path = folder / f"{policy}-{repeat}"
-            trace = path.with_suffix(".trace")
-            live = read_run(drive, line, path.with_suffix(".results"), trace)
-            count = len(live.turns)
-            moved = [
-                {Frame(int(r["camera"]), float(r["captured_ms"])): float(r["share"]) for r in rows}
-                for rows in read_turns(path.with_suffix(".moved"), count)
-            ]
-            # Seven words for each camera after the first four, and motion is the last.
-            motion = [
-                [float(word) for word in decision.split()[10::7]]
-                for decision in trace.read_text().splitlines()
-            ]
-            boxes = read_turns(path.with_suffix(".boxes"), count)
-            if not all(boxes):
-                raise ValueError("the boxes and the results don't match")
-            runs[policy].append(GpuRun(live, boxes, moved, motion))
+            runs[policy].append(read_gpu_run(drive, line, folder / f"{policy}-{repeat}"))
         return runs
 
 
@@ -260,7 +265,9 @@ def check_boxes(
     for turn, rows in zip(run.live.turns, run.boxes):
         camera = int(turn["camera"])
         times = drive.frames_ms[camera]
-        position = min(range(len(times)), key=lambda i: abs(times[i] - turn["captured_ms"]))
+        after = bisect.bisect_left(times, turn["captured_ms"])
+        near = range(max(after - 1, 0), min(after + 1, len(times)))
+        position = min(near, key=lambda i: abs(times[i] - turn["captured_ms"]))
         expected = detect(pictures[camera][position])
         found = boxes_of(rows)
         total += len(expected) + len(found)

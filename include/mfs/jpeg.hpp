@@ -11,7 +11,7 @@ struct ColorPicture {
     std::vector<std::uint8_t> rgb;  // 3 bytes per pixel, row by row from the top-left
 };
 
-// Available only when built with libjpeg-turbo. Can be used from several threads at once.
+// Available only when built with libjpeg. Can be used from several threads at once.
 // Throws std::runtime_error if this isn't a whole JPEG.
 ColorPicture decode_jpeg(const std::vector<std::uint8_t>& jpeg);
 

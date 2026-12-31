@@ -17,6 +17,8 @@ jobs:
         run: |
           pipx install clang-format==23.1.8
           git ls-files '*.hpp' '*.cpp' '*.cu' | xargs clang-format --dry-run --Werror
+      - name: Install the JPEG library
+        run: sudo apt-get install --yes libjpeg-dev
       - name: Configure
         run: cmake --preset cpu
       - name: Build
@@ -124,7 +126,7 @@ jobs:
           ctest --preset cpu-threads
       - name: Check the C++ scheduler's choices in a live run
         run: |
-          sudo apt-get install --yes libturbojpeg0-dev
+          sudo apt-get install --yes libjpeg-dev
           cmake --preset cpu-release
           cmake --build --preset cpu-release --parallel --target mfs_live mfs_live_tcp
           python runtime/live.py --seconds 5
