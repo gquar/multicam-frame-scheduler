@@ -23,7 +23,7 @@ Ranges are over three runs of each policy. The GPU processed 94 to 97 of the rou
 
 More measurements:
 
-- **Everything together for 10 minutes:** seven camera processes repeated the same 16-second drive 37 times and sent 82,658 JPEGs over TCP to the same type of GPU slice. [None went missing, no result was late](results/2026-12-30-whole-system.md), and detection didn't get slower over time. A second run gave the same result. Decoding on the CPU adds about 12 ms, so the average reaction time was 53 ms.
+- **Everything together for 10 minutes:** seven camera processes repeated the same 16-second drive 37 times and sent 82,658 JPEGs over TCP to the same type of GPU slice. [None went missing, no result was late](results/2026-12-30-whole-system.md), and detection didn't get slower over time. A second run also had nothing missing or late. Decoding on the CPU adds about 12 ms, so the average reaction time was 53 ms.
 - **CUDA motion estimation:** 0.38 ms per 1280x720 frame including copies, down from 1.43 ms for the first version. [Comparing four pixels per instruction](results/2026-12-28-four-pixels-at-a-time.md) and [reusing GPU memory](results/2026-12-28-reusing-gpu-memory.md) made the difference.
 - **A dying camera:** when one camera process was killed, the program reported it, and [the other six lost nothing and were never late](results/2026-12-30-whole-system.md).
 - **Evaluation on many workers:** four workers were [3.8 times faster than one](results/2026-12-30-evaluation-pipeline.md). With two of the four killed partway, the results were identical.
