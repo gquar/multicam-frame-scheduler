@@ -38,9 +38,27 @@ In a second run of 16 seconds, one camera process was killed after 8. The progra
 - **Choices:** all 57,646 in the long run and 1,570 in the short one were the same, and so was the urgency from motion.
 - **Boxes:** counting both sides, 2,333 of 1,458,918 had no partner (0.16%), and 64 of 38,883 in the short run. The [rounding of the compiled model](2026-12-30-live-gpu.md) causes such differences.
 
+## A second run
+The same job ran again on 2027-01-01 on the same type of GPU slice. All 62 tests passed first.
+
+| 592 seconds | First run | Second run |
+|---|---|---|
+| Pictures received, missing | 82,658, 0 | 82,658, 0 |
+| Late results | 0 | 0 |
+| Results per second, front and others | 19.9 and 12.9 | 19.9 and 12.1 |
+| Front reaction, average | 52.7 ms | 53.5 ms |
+| Longest gap | 136.4 ms | 131.2 ms |
+| Detection, median and 99th percentile | 9.5 and 9.8 ms | 10.0 and 10.1 ms |
+| Choices different in Python | 0 of 57,646 | 0 of 54,843 |
+| Boxes without a partner | 2,333 of 1,458,918 | 2,239 of 1,406,143 |
+
+- **Detection was about 5% slower,** so the other cameras got fewer results. The cause was not looked into. Within each run it stayed steady.
+- **Memory grew by about the same amount:** from 1,368 to 1,421 MB.
+- **The killed camera** was reported again, and the other six had no late results.
+
 ## Limits
 - One drive, repeated 37 times, so this tests endurance and not variety.
-- One long run, and one run with a killed camera.
+- Two long runs, and two short ones with a killed camera.
 - The cameras and the GPU were on one computer, so there was no real network.
 - A camera that dies can't reconnect.
 - Linux here is not a real-time system, so nothing guarantees the slowest case.
