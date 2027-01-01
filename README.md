@@ -6,6 +6,11 @@ A car with seven cameras can produce more pictures than its GPU can search for o
 
 It is written in C++ and CUDA, with a PyTorch detector that runs without Python. After each live run, a Python version of the scheduler checks every choice that the C++ one made.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/timeline-dark.svg">
+  <img src="docs/figures/timeline-light.svg" alt="Two timelines of one second. With newest first, the GPU gives all seven cameras equal turns. With urgent first, the front camera gets a turn about every 50 ms and the others share the rest.">
+</picture>
+
 ## Results
 
 On a 20 GB slice of an NVIDIA A100, replaying a real 16-second drive with seven cameras in real time:
@@ -21,13 +26,25 @@ On a 20 GB slice of an NVIDIA A100, replaying a real 16-second drive with seven 
 
 Ranges are over three runs of each policy. The GPU processed 94 to 97 of the roughly 140 pictures per second that the cameras took. No result was late. The pictures were decoded beforehand. [Details and limits](results/2026-12-30-motion-as-urgency.md)
 
+A third policy also counts motion while the car stands still. Here, something was moving on the front left:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/cameras-dark.svg">
+  <img src="docs/figures/cameras-light.svg" alt="The car from above with the results per second of each camera, for three policies. With motion, the front left camera rises from 12.5 to 18.3 while the cameras on the right get fewer.">
+</picture>
+
 More measurements:
 
 - **Everything together for 10 minutes:** seven camera processes repeated the same 16-second drive 37 times and sent 82,658 JPEGs over TCP to the same type of GPU slice. [None went missing, no result was late](results/2026-12-30-whole-system.md), and detection didn't get slower over time. A second run also had nothing missing or late. Decoding on the CPU adds about 12 ms, so the average reaction time was 53 ms.
-- **CUDA motion estimation:** 0.38 ms per 1280x720 frame including copies, down from 1.43 ms for the first version. [Comparing four pixels per instruction](results/2026-12-28-four-pixels-at-a-time.md) and [reusing GPU memory](results/2026-12-28-reusing-gpu-memory.md) made the difference.
 - **A dying camera:** when one camera process was killed, the program reported it, and [the other six lost nothing and were never late](results/2026-12-30-whole-system.md).
 - **Evaluation on many workers:** four workers were [3.8 times faster than one](results/2026-12-30-evaluation-pipeline.md). With two of the four killed partway, the results were identical.
 - **Shared memory, only as a benchmark:** on a Mac, a decoded picture is ready in another process [in under 1 ms, against about 2 ms over TCP](results/2026-12-30-pictures-between-processes.md). It saves little for JPEGs, so the live system doesn't use it.
+- **CUDA motion estimation:** 0.38 ms per 1280x720 frame including copies, down from 1.43 ms for the first version. [Comparing four pixels per instruction](results/2026-12-28-four-pixels-at-a-time.md) and [reusing GPU memory](results/2026-12-28-reusing-gpu-memory.md) made the difference:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/motion-time-dark.svg">
+  <img src="docs/figures/motion-time-light.svg" alt="Stacked bars of the time for one motion estimation: 1.43 ms in the first version, 0.65 ms with four pixels per instruction, and 0.38 ms when also reusing GPU memory.">
+</picture>
 
 [All results](results/README.md), each with its hardware, settings and limits.
 
@@ -37,10 +54,10 @@ More measurements:
 flowchart TB
     cameras["7 camera processes"] -->|"JPEGs over TCP"| threads["One thread per camera:<br>receive and decode"]
     threads -->|"newest frame<br>of each camera"| scheduler["Scheduler (C++)"]
-    threads -->|"every frame"| motion["Motion estimation<br>(CUDA)"]
+    threads -->|"every frame"| motion["Motion estimation<br>(GPU, CUDA)"]
     motion -->|"how much moved"| scheduler
-    scheduler -->|"chosen frame"| detector["Object detector<br>(RT-DETRv2-S)"]
-    detector --> results["Boxes"]
+    scheduler -->|"chosen frame"| detector["Object detector<br>(GPU, RT-DETRv2-S)"]
+    detector --> results["Detected objects<br>(such as a car or person,<br>and where it is)"]
     detector -->|"GPU is free again"| scheduler
 ```
 
@@ -94,6 +111,7 @@ cmake --preset cpu-release && cmake --build --preset cpu-release
 | [checks](checks) | Fault situations and limits on speed |
 | [results](results) | Measurements |
 | [docs/decisions](docs/decisions) | Why it is built this way |
+| [docs/figures.py](docs/figures.py) | Draws the figures on this page |
 | [CHANGELOG.md](CHANGELOG.md) | What each release contains |
 
 <details>

@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 392" width="860" height="392" role="img" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title>Results per second of each camera around the car</title>
+<rect width="860" height="392" fill="#0d1117"/>
+<text x="146.0" y="30.0" font-size="15" font-weight="600" text-anchor="middle" fill="#efefef">Newest first</text>
+<path d="M131.7 148.7L103.7 75.8A118 118 0 0 1 188.3 75.8L160.3 148.7A40 40 0 0 0 131.7 148.7Z" fill="#2370cd"/>
+<text x="146.0" y="105.0" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">13.6</text>
+<path d="M109.5 169.7L38.2 138.0A118 118 0 0 1 98.0 78.2L129.7 149.5A40 40 0 0 0 109.5 169.7Z" fill="#2370cd"/>
+<text x="85.2" y="130.2" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">13.8</text>
+<path d="M162.3 149.5L194.0 78.2A118 118 0 0 1 253.8 138.0L182.5 169.7A40 40 0 0 0 162.3 149.5Z" fill="#2370cd"/>
+<text x="206.8" y="130.2" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">13.6</text>
+<path d="M111.4 206.0L43.8 245.0A118 118 0 0 1 30.6 161.5L106.9 177.7A40 40 0 0 0 111.4 206.0Z" fill="#2370cd"/>
+<text x="61.1" y="204.5" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">13.6</text>
+<path d="M185.1 177.7L261.4 161.5A118 118 0 0 1 248.2 245.0L180.6 206.0A40 40 0 0 0 185.1 177.7Z" fill="#2370cd"/>
+<text x="230.9" y="204.5" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">13.6</text>
+<path d="M141.8 225.8L133.7 303.4A118 118 0 0 1 58.3 265.0L116.3 212.8A40 40 0 0 0 141.8 225.8Z" fill="#2370cd"/>
+<text x="107.0" y="267.6" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">13.8</text>
+<path d="M175.7 212.8L233.7 265.0A118 118 0 0 1 158.3 303.4L150.2 225.8A40 40 0 0 0 175.7 212.8Z" fill="#2370cd"/>
+<text x="185.0" y="267.6" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">13.6</text>
+<rect x="133.0" y="159.0" width="26.0" height="54" rx="7" fill="#5d646d"/>
+<rect x="137.0" y="171.0" width="18.0" height="9" rx="2" fill="#0d1117"/>
+<text x="430.0" y="30.0" font-size="15" font-weight="600" text-anchor="middle" fill="#efefef">Urgent first</text>
+<path d="M415.7 148.7L387.7 75.8A118 118 0 0 1 472.3 75.8L444.3 148.7A40 40 0 0 0 415.7 148.7Z" fill="#9dc8f7"/>
+<text x="430.0" y="105.0" font-size="14" font-weight="600" text-anchor="middle" fill="#191919">19.9</text>
+<path d="M393.5 169.7L322.2 138.0A118 118 0 0 1 382.0 78.2L413.7 149.5A40 40 0 0 0 393.5 169.7Z" fill="#2370cd"/>
+<text x="369.2" y="130.2" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">12.5</text>
+<path d="M446.3 149.5L478.0 78.2A118 118 0 0 1 537.8 138.0L466.5 169.7A40 40 0 0 0 446.3 149.5Z" fill="#2370cd"/>
+<text x="490.8" y="130.2" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">12.5</text>
+<path d="M395.4 206.0L327.8 245.0A118 118 0 0 1 314.6 161.5L390.9 177.7A40 40 0 0 0 395.4 206.0Z" fill="#2370cd"/>
+<text x="345.1" y="204.5" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">12.5</text>
+<path d="M469.1 177.7L545.4 161.5A118 118 0 0 1 532.2 245.0L464.6 206.0A40 40 0 0 0 469.1 177.7Z" fill="#2370cd"/>
+<text x="514.9" y="204.5" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">12.5</text>
+<path d="M425.8 225.8L417.7 303.4A118 118 0 0 1 342.3 265.0L400.3 212.8A40 40 0 0 0 425.8 225.8Z" fill="#2370cd"/>
+<text x="391.0" y="267.6" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">12.3</text>
+<path d="M459.7 212.8L517.7 265.0A118 118 0 0 1 442.3 303.4L434.2 225.8A40 40 0 0 0 459.7 212.8Z" fill="#2370cd"/>
+<text x="469.0" y="267.6" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">12.5</text>
+<rect x="417.0" y="159.0" width="26.0" height="54" rx="7" fill="#5d646d"/>
+<rect x="421.0" y="171.0" width="18.0" height="9" rx="2" fill="#0d1117"/>
+<text x="714.0" y="30.0" font-size="15" font-weight="600" text-anchor="middle" fill="#efefef">Urgent first, with motion</text>
+<path d="M699.7 148.7L671.7 75.8A118 118 0 0 1 756.3 75.8L728.3 148.7A40 40 0 0 0 699.7 148.7Z" fill="#9dc8f7"/>
+<text x="714.0" y="105.0" font-size="14" font-weight="600" text-anchor="middle" fill="#191919">20.1</text>
+<path d="M677.5 169.7L606.2 138.0A118 118 0 0 1 666.0 78.2L697.7 149.5A40 40 0 0 0 677.5 169.7Z" fill="#9dc8f7"/>
+<text x="653.2" y="130.2" font-size="14" font-weight="600" text-anchor="middle" fill="#191919">18.3</text>
+<path d="M730.3 149.5L762.0 78.2A118 118 0 0 1 821.8 138.0L750.5 169.7A40 40 0 0 0 730.3 149.5Z" fill="#0e3d7e"/>
+<text x="774.8" y="130.2" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">9.2</text>
+<path d="M679.4 206.0L611.8 245.0A118 118 0 0 1 598.6 161.5L674.9 177.7A40 40 0 0 0 679.4 206.0Z" fill="#1757ac"/>
+<text x="629.1" y="204.5" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">11.4</text>
+<path d="M753.1 177.7L829.4 161.5A118 118 0 0 1 816.2 245.0L748.6 206.0A40 40 0 0 0 753.1 177.7Z" fill="#0e3d7e"/>
+<text x="798.9" y="204.5" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">9.7</text>
+<path d="M709.8 225.8L701.7 303.4A118 118 0 0 1 626.3 265.0L684.3 212.8A40 40 0 0 0 709.8 225.8Z" fill="#1757ac"/>
+<text x="675.0" y="267.6" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">10.8</text>
+<path d="M743.7 212.8L801.7 265.0A118 118 0 0 1 726.3 303.4L718.2 225.8A40 40 0 0 0 743.7 212.8Z" fill="#338ced"/>
+<text x="753.0" y="267.6" font-size="14" font-weight="600" text-anchor="middle" fill="#191919">15.2</text>
+<rect x="701.0" y="159.0" width="26.0" height="54" rx="7" fill="#5d646d"/>
+<rect x="705.0" y="171.0" width="18.0" height="9" rx="2" fill="#0d1117"/>
+<text x="430.0" y="338.0" font-size="12" font-weight="400" text-anchor="middle" fill="#9c9c9c">Results per second while the car stood still. Front is up, and directions are approximate.</text>
+<text x="430.0" y="356.0" font-size="12" font-weight="400" text-anchor="middle" fill="#9c9c9c">Measured on a slice of an NVIDIA A100. Each number is the middle of the range of three runs.</text>
+<text x="430.0" y="374.0" font-size="12" font-weight="400" text-anchor="middle" fill="#9c9c9c">With motion, the front left camera gets more because it had moving objects in view.</text>
+</svg>

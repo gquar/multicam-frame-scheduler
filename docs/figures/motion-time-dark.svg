@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 222" width="860" height="222" role="img" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title>Time to estimate motion in one frame, for three versions</title>
+<rect width="860" height="222" fill="#0d1117"/>
+<rect x="48.0" y="17.0" width="11.0" height="11" rx="2" fill="#338ced"/>
+<text x="64.0" y="27.0" font-size="12" font-weight="400" text-anchor="start" fill="#9c9c9c">Comparing pixels</text>
+<rect x="194.4" y="17.0" width="11.0" height="11" rx="2" fill="#e76624"/>
+<text x="210.4" y="27.0" font-size="12" font-weight="400" text-anchor="start" fill="#9c9c9c">Copying to and from the GPU</text>
+<rect x="411.2" y="17.0" width="11.0" height="11" rx="2" fill="#00a888"/>
+<text x="427.2" y="27.0" font-size="12" font-weight="400" text-anchor="start" fill="#9c9c9c">Reserving and freeing memory</text>
+<rect x="634.4" y="17.0" width="11.0" height="11" rx="2" fill="#d28e05"/>
+<text x="650.4" y="27.0" font-size="12" font-weight="400" text-anchor="start" fill="#9c9c9c">Work on the CPU</text>
+<text x="194.0" y="68.0" font-size="13" font-weight="400" text-anchor="end" fill="#efefef">First version</text>
+<rect x="206.0" y="52.0" width="410.0" height="22" rx="2" fill="#338ced"/>
+<rect x="618.0" y="52.0" width="79.2" height="22" rx="2" fill="#e76624"/>
+<rect x="699.2" y="52.0" width="54.4" height="22" rx="2" fill="#00a888"/>
+<rect x="755.6" y="52.0" width="20.8" height="22" rx="2" fill="#d28e05"/>
+<text x="786.4" y="68.0" font-size="14" font-weight="600" text-anchor="start" fill="#efefef">1.43 ms</text>
+<text x="194.0" y="110.0" font-size="13" font-weight="400" text-anchor="end" fill="#efefef">Four pixels per instruction</text>
+<rect x="206.0" y="94.0" width="100.0" height="22" rx="2" fill="#338ced"/>
+<rect x="308.0" y="94.0" width="79.2" height="22" rx="2" fill="#e76624"/>
+<rect x="389.2" y="94.0" width="54.4" height="22" rx="2" fill="#00a888"/>
+<rect x="445.6" y="94.0" width="20.8" height="22" rx="2" fill="#d28e05"/>
+<text x="476.4" y="110.0" font-size="14" font-weight="600" text-anchor="start" fill="#efefef">0.65 ms</text>
+<text x="194.0" y="152.0" font-size="13" font-weight="400" text-anchor="end" fill="#efefef">And reusing GPU memory</text>
+<rect x="206.0" y="136.0" width="100.8" height="22" rx="2" fill="#338ced"/>
+<rect x="308.8" y="136.0" width="39.2" height="22" rx="2" fill="#e76624"/>
+<rect x="350.0" y="136.0" width="8.8" height="22" rx="2" fill="#d28e05"/>
+<text x="368.8" y="152.0" font-size="14" font-weight="600" text-anchor="start" fill="#efefef">0.38 ms</text>
+<text x="206.0" y="192.0" font-size="12" font-weight="400" text-anchor="start" fill="#9c9c9c">One 1280x720 frame on a slice of an NVIDIA A100. Each step was timed on its own, so the steps</text>
+<text x="206.0" y="208.0" font-size="12" font-weight="400" text-anchor="start" fill="#9c9c9c">add up to slightly more than the whole call, which is the number at the end.</text>
+</svg>
